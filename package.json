@@ -30,6 +30,9 @@
       "assets/**/*",
       "package.json"
     ],
+    "asarUnpack": [
+      "assets/winhelper.exe"
+    ],
     "win": {
       "icon": "assets/icon.ico",
       "signAndEditExecutable": false,
