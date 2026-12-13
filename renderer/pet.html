@@ -182,23 +182,46 @@
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
 
-    // Preload all sprites cleanly
-    const SPRITE_URLS = {
-      original: '../assets/original.png',
-      idle: '../assets/chibi_idle.png',
-      happy: '../assets/chibi_happy.png',
-      thinking: '../assets/chibi_think.png',
-      work: '../assets/chibi_work.png',
+    // Preload base sprites + articulated rig layers (body + independent left/right legs!)
+    const SPRITE_KEYS = {
+      original: 'original',
+      idle: 'chibi_idle',
+      happy: 'chibi_happy',
+      thinking: 'chibi_think',
+      work: 'chibi_work',
     };
+    const RIG_META = {
+      chibi_idle:  { hipYRatio: 0.787, kneeYRatio: 0.874, hipLXRatio: 0.383, hipRXRatio: 0.525 },
+      chibi_happy: { hipYRatio: 0.821, kneeYRatio: 0.888, hipLXRatio: 0.422, hipRXRatio: 0.543 },
+      chibi_think: { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.383, hipRXRatio: 0.518 },
+      chibi_work:  { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.368, hipRXRatio: 0.514 },
+      original:    { hipYRatio: 0.604, kneeYRatio: 0.754, hipLXRatio: 0.416, hipRXRatio: 0.490 },
+    };
+
     const images = {};
+    const rigSprites = {};
     let customImg = null;
     let customImgUrl = '';
 
-    for (const [k, url] of Object.entries(SPRITE_URLS)) {
-      const img = new Image();
-      img.src = url;
-      images[k] = img;
+    for (const [k, fileKey] of Object.entries(SPRITE_KEYS)) {
+      const fullImg = new Image();
+      fullImg.src = `../assets/${fileKey}.png`;
+      images[k] = fullImg;
+
+      const body = new Image();
+      body.src = `../assets/rig/${fileKey}_body.png`;
+      const legL = new Image();
+      legL.src = `../assets/rig/${fileKey}_legL.png`;
+      const legR = new Image();
+      legR.src = `../assets/rig/${fileKey}_legR.png`;
+      rigSprites[k] = { body, legL, legR, meta: RIG_META[fileKey] };
     }
+
+    // Dual-leg independent kinematic joint states (smoothly damped each frame)
+    const legs = {
+      L: { hip: 0, knee: 0, lift: 0, shiftX: 0 },
+      R: { hip: 0, knee: 0, lift: 0, shiftX: 0 },
+    };
 
     // ---------- App & Personality State ----------
     let appState = null;
@@ -374,13 +397,12 @@
       }
     }
 
-    function getCurrentSpriteImage() {
-      if (customImg && customImg.complete && customImg.naturalWidth > 0) return customImg;
+    function getCurrentSpriteKey() {
       const form = appState?.config?.pet?.form || 'chibi';
-      if (form === 'original') return images.original;
+      if (form === 'original') return 'original';
 
-      if (pet.state === 'study' || pet.state === 'study_focus') return images.work;
-      if (pet.state === 'peek' || pet.state === 'pout_stomp') return images.thinking;
+      if (pet.state === 'study' || pet.state === 'study_focus') return 'work';
+      if (pet.state === 'peek' || pet.state === 'pout_stomp') return 'thinking';
       if (
         pet.state === 'music' ||
         pet.state === 'celebrate' ||
@@ -392,12 +414,33 @@
         pet.state === 'comfort_hug' ||
         pet.state === 'dash_run'
       ) {
-        return images.happy;
+        return 'happy';
       }
-      if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') return images.idle;
-      if (aiMoodOverride) return images[aiMoodOverride] || images.idle;
-      if (pet.state === 'idle' && appState?.config?.mode === 'efficiency') return images.work;
-      return images.idle;
+      if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') return 'idle';
+      if (aiMoodOverride) return images[aiMoodOverride] ? aiMoodOverride : 'idle';
+      if (pet.state === 'idle' && appState?.config?.mode === 'efficiency') return 'work';
+      return 'idle';
+    }
+
+    function getCurrentSpriteImage() {
+      if (customImg && customImg.complete && customImg.naturalWidth > 0) return customImg;
+      const key = getCurrentSpriteKey();
+      return images[key] || images.idle;
+    }
+
+    function getCurrentRig() {
+      if (customImg && customImg.complete && customImg.naturalWidth > 0) return null;
+      const key = getCurrentSpriteKey();
+      const rig = rigSprites[key] || rigSprites.idle;
+      if (
+        rig &&
+        rig.body.complete && rig.body.naturalWidth > 0 &&
+        rig.legL.complete && rig.legL.naturalWidth > 0 &&
+        rig.legR.complete && rig.legR.naturalWidth > 0
+      ) {
+        return rig;
+      }
+      return null;
     }
 
     // ---------- Live Broadcast Bubble (Supports streaming typewriter + smart multi-page reading!) ----------
@@ -943,6 +986,9 @@
       pet.hairLagV += ((hairTarget - pet.hairLag) * 95 - pet.hairLagV * 8.5) * dt;
       pet.hairLag += pet.hairLagV * dt;
 
+      // 4b. Compute natural human-like independent left & right leg kinematics!
+      updateLegKinematics(now, dt);
+
       // Decay tease score
       mouse.teaseScore = Math.max(0, mouse.teaseScore - dt * 28);
 
@@ -953,6 +999,160 @@
       syncOverlayUI(now);
 
       requestAnimationFrame(tick);
+    }
+
+    function updateLegKinematics(now, dt) {
+      let tHipL = 0, tKneeL = 0, tLiftL = 0, tShiftL = 0;
+      let tHipR = 0, tKneeR = 0, tLiftR = 0, tShiftR = 0;
+
+      if (isDragging) {
+        // Adorable frantic alternating air-kicking struggle when picked up!
+        const kickPhase = now * 0.0165;
+        const sL = Math.sin(kickPhase);
+        const sR = Math.sin(kickPhase + Math.PI);
+        tHipL = sL * 0.48;
+        tHipR = sR * 0.48;
+        tKneeL = Math.max(0, -Math.cos(kickPhase)) * 0.46;
+        tKneeR = Math.max(0, -Math.cos(kickPhase + Math.PI)) * 0.46;
+        tLiftL = Math.max(0, sL) * 7;
+        tLiftR = Math.max(0, sR) * 7;
+      } else if (pet.state === 'stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
+        // Real alternating bipedal walk / run cycle (180-deg out-of-phase stride + knee lift!)
+        const isDash = pet.state === 'dash_run';
+        const stride = isDash ? 0.62 : 0.40;
+        const kneeMax = isDash ? 0.56 : 0.34;
+        const liftMax = isDash ? 14 : 8.5;
+        const shiftMax = isDash ? 8 : 4.5;
+
+        const ph = pet.walkPhase;
+        const swingL = Math.sin(ph);
+        const swingR = Math.sin(ph + Math.PI);
+        const liftCycleL = Math.max(0, Math.cos(ph - 0.55));
+        const liftCycleR = Math.max(0, Math.cos(ph + Math.PI - 0.55));
+
+        tHipL = -swingL * stride;
+        tHipR = -swingR * stride;
+        tKneeL = liftCycleL * kneeMax;
+        tKneeR = liftCycleR * kneeMax;
+        tLiftL = liftCycleL * liftMax;
+        tLiftR = liftCycleR * liftMax;
+        tShiftL = swingL * shiftMax;
+        tShiftR = swingR * shiftMax;
+      } else if (pet.state === 'hop_prep') {
+        // Anticipation crouch: knees bend & spread slightly before takeoff
+        tHipL = 0.18;
+        tHipR = -0.18;
+        tKneeL = 0.32;
+        tKneeR = 0.32;
+        tLiftL = 2;
+        tLiftR = 2;
+      } else if (pet.state === 'airborne') {
+        // Graceful mid-air leap posture (front knee lifted, rear leg trailed)
+        const rising = pet.vy < 0 ? 1 : -0.45;
+        tHipL = -0.34 * rising;
+        tHipR = 0.38 * rising;
+        tKneeL = 0.42;
+        tKneeR = 0.22;
+        tLiftL = 6;
+        tLiftR = 2;
+      } else if (pet.state === 'pout_stomp') {
+        // Tsundere alternating foot-stomping!
+        const st = now * 0.020;
+        const stompL = Math.max(0, Math.sin(st));
+        const stompR = Math.max(0, Math.sin(st + Math.PI));
+        tHipL = -stompL * 0.32;
+        tHipR = -stompR * 0.32;
+        tKneeL = stompL * 0.44;
+        tKneeR = stompR * 0.44;
+        tLiftL = stompL * 13;
+        tLiftR = stompR * 13;
+      } else if (pet.state === 'music' || pet.state === 'comfort_hug') {
+        // Rhythmic toe-tapping / gentle dance steps synced to sway
+        const beat = now * (pet.state === 'music' ? 0.0068 : 0.0036);
+        const stepL = Math.max(0, Math.sin(beat));
+        const stepR = Math.max(0, -Math.sin(beat));
+        tHipL = -stepL * 0.24;
+        tHipR = stepR * 0.24;
+        tKneeL = stepL * 0.28;
+        tKneeR = stepR * 0.28;
+        tLiftL = stepL * 7;
+        tLiftR = stepR * 7;
+      } else if (pet.state === 'celebrate' || pet.state === 'greet_wave' || pet.state === 'hungry_hop') {
+        // Joyful bouncy leg kick!
+        const jb = now * 0.0115;
+        const air = Math.abs(Math.sin(jb));
+        tHipL = air * 0.26;
+        tHipR = -air * 0.26;
+        tKneeL = air * 0.30;
+        tKneeR = air * 0.30;
+        tLiftL = air * 5;
+        tLiftR = air * 5;
+      } else if (pet.state === 'spin_joy' || pet.state === 'affection_spin') {
+        const sp = now * 0.009;
+        tHipL = Math.sin(sp) * 0.25;
+        tHipR = -Math.sin(sp) * 0.25;
+        tKneeL = Math.abs(Math.cos(sp)) * 0.24;
+        tKneeR = Math.abs(Math.sin(sp)) * 0.24;
+      } else if (pet.state === 'float_magic' || pet.isFloating) {
+        // Relaxed dangling swing in mid-air like sitting on a swing!
+        const sw = now * 0.0032;
+        tHipL = Math.sin(sw) * 0.26;
+        tHipR = Math.sin(sw + Math.PI * 0.85) * 0.26;
+        tKneeL = 0.14 + Math.max(0, -Math.cos(sw)) * 0.24;
+        tKneeR = 0.14 + Math.max(0, -Math.cos(sw + Math.PI * 0.85)) * 0.24;
+      } else if (pet.state === 'idle' && !isGameMode()) {
+        // Subtle lifelike weight-shifting while standing idle
+        const sh = Math.sin(now * 0.0014);
+        tHipL = sh * 0.045;
+        tHipR = -sh * 0.035;
+        tKneeL = Math.max(0, sh) * 0.06;
+        tKneeR = Math.max(0, -sh) * 0.06;
+      }
+
+      const damp = Math.min(1, dt * 16);
+      legs.L.hip += (tHipL - legs.L.hip) * damp;
+      legs.L.knee += (tKneeL - legs.L.knee) * damp;
+      legs.L.lift += (tLiftL - legs.L.lift) * damp;
+      legs.L.shiftX += (tShiftL - legs.L.shiftX) * damp;
+
+      legs.R.hip += (tHipR - legs.R.hip) * damp;
+      legs.R.knee += (tKneeR - legs.R.knee) * damp;
+      legs.R.lift += (tLiftR - legs.R.lift) * damp;
+      legs.R.shiftX += (tShiftR - legs.R.shiftX) * damp;
+    }
+
+    function drawArticulatedLeg(legImg, drawW, drawH, meta, side, ls) {
+      const hipRatioX = side === 'L' ? meta.hipLXRatio : meta.hipRXRatio;
+      const hipX = -drawW / 2 + drawW * hipRatioX;
+      const hipY = -drawH + drawH * meta.hipYRatio;
+      const kneeY = -drawH + drawH * meta.kneeYRatio;
+
+      const srcKneeY = Math.round(legImg.naturalHeight * meta.kneeYRatio);
+      const kneeOverlapSrc = 8;
+      const kneeOverlapDst = (kneeOverlapSrc / legImg.naturalHeight) * drawH;
+
+      ctx.save();
+      // Translate to anatomical hip joint pivot + vertical lift & stride horizontal shift
+      ctx.translate(hipX + ls.shiftX, hipY - ls.lift);
+      ctx.rotate(ls.hip);
+
+      // 1. Upper leg (thigh: 0 .. srcKneeY + overlap)
+      ctx.drawImage(
+        legImg,
+        0, 0, legImg.naturalWidth, srcKneeY + kneeOverlapSrc,
+        -hipX - drawW / 2, -hipY - drawH, drawW, (kneeY + drawH) + kneeOverlapDst
+      );
+
+      // 2. Lower leg (calf + slouch sock + shoe: rotated smoothly around real knee joint!)
+      const localKneeY = kneeY - hipY;
+      ctx.translate(0, localKneeY);
+      ctx.rotate(ls.knee);
+      ctx.drawImage(
+        legImg,
+        0, srcKneeY, legImg.naturalWidth, legImg.naturalHeight - srcKneeY,
+        -hipX - drawW / 2, 0, drawW, -kneeY
+      );
+      ctx.restore();
     }
 
     // ---------- Canvas Soft-Body Renderer (Live2D-like 40-strip mesh!) ----------
@@ -1013,9 +1213,63 @@
         ctx.restore();
       }
 
-      // C. Draw Gamini with 36-strip soft-body mesh deformation!
+      // C. Draw Gamini with Articulated Dual Legs (underneath skirt) + 36-strip soft-body upper mesh!
       const quietDim = isGameMode() && !isHovered && !isDragging && !chatOpen && !isAiBusy && !isTalking && !pet.isCommanded;
-      if (img && img.complete && img.naturalWidth > 0) {
+      const rig = getCurrentRig();
+      if (rig) {
+        const bodyImg = rig.body;
+        const aspect = bodyImg.naturalWidth / bodyImg.naturalHeight;
+        const drawH = h;
+        const drawW = drawH * aspect;
+
+        ctx.save();
+        if (quietDim) ctx.globalAlpha = 0.72;
+        ctx.translate(drawFeetX, drawFeetY);
+        ctx.rotate(pet.tilt);
+        ctx.scale(pet.facingScaleX * pet.scaleX, pet.scaleY);
+
+        ctx.shadowColor = isHovered ? 'rgba(139, 92, 246, 0.48)' : 'rgba(38, 22, 82, 0.30)';
+        ctx.shadowBlur = isHovered ? 16 : 10;
+        ctx.shadowOffsetY = 4;
+
+        // 1) Draw back leg first, then front leg (depth-sorted by stride!)
+        if (legs.L.hip <= legs.R.hip) {
+          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R);
+          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L);
+        } else {
+          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L);
+          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R);
+        }
+
+        // 2) Draw upper body (head, wavy hair, ribbons, cat tail, frilly skirt hem covering hip joints!)
+        const strips = 30;
+        const srcStripH = bodyImg.naturalHeight / strips;
+        const dstStripH = drawH / strips;
+        const breathePhase = now * 0.003;
+
+        for (let i = 0; i < strips; i++) {
+          const t = i / strips;
+          const sy = i * srcStripH;
+          const dy = -drawH + i * dstStripH;
+
+          const topFlex = Math.pow(1 - t, 1.8);
+          const midWave = Math.sin(breathePhase + t * 3.8) * (1.2 + Math.abs(pet.hairLag) * 6);
+          const inertiaShift = (pet.hairLag * 18) * Math.sin(t * Math.PI);
+          const dragWiggle = isDragging ? Math.sin(now * 0.018 + t * 4.5) * (t * 4.5) : 0;
+          const breatheExpand = 1 + Math.sin(breathePhase) * 0.014 * Math.sin(t * Math.PI);
+          const stripW = drawW * breatheExpand;
+          const xOffset = topFlex * (Math.sin(breathePhase * 0.85) * 2.2) + midWave * 0.45 + inertiaShift + dragWiggle;
+
+          ctx.drawImage(
+            bodyImg,
+            0, sy, bodyImg.naturalWidth, srcStripH + 0.5,
+            -stripW / 2 + xOffset, dy, stripW, dstStripH + 0.7
+          );
+        }
+
+        ctx.restore();
+      } else if (img && img.complete && img.naturalWidth > 0) {
+        // Fallback for custom user-uploaded skins
         const aspect = img.naturalWidth / img.naturalHeight;
         const drawH = h;
         const drawW = drawH * aspect;
@@ -1026,7 +1280,6 @@
         ctx.rotate(pet.tilt);
         ctx.scale(pet.facingScaleX * pet.scaleX, pet.scaleY);
 
-        // Soft drop shadow glow
         ctx.shadowColor = isHovered ? 'rgba(139, 92, 246, 0.48)' : 'rgba(38, 22, 82, 0.30)';
         ctx.shadowBlur = isHovered ? 16 : 10;
         ctx.shadowOffsetY = 4;
@@ -1037,24 +1290,17 @@
         const breathePhase = now * 0.003;
 
         for (let i = 0; i < strips; i++) {
-          const t = i / strips; // 0 = top of cat ears/ahoge, 1 = feet
+          const t = i / strips;
           const sy = i * srcStripH;
           const dy = -drawH + i * dstStripH;
-
-          // Organic localized deformation:
-          // 1. Hair/ahoge & skirt wave with phase lag (Live2D soft-body feel!)
           const topFlex = Math.pow(1 - t, 1.8);
           const midWave = Math.sin(breathePhase + t * 3.8) * (1.2 + Math.abs(pet.hairLag) * 6);
           const inertiaShift = (pet.hairLag * 18) * Math.sin(t * Math.PI);
           const dragWiggle = isDragging ? Math.sin(now * 0.018 + t * 4.5) * (t * 4.5) : 0;
-
-          // 2. Subtle chest/head breathing expansion (peaks around torso/head, zero at feet)
           const breatheExpand = 1 + Math.sin(breathePhase) * 0.014 * Math.sin(t * Math.PI);
           const stripW = drawW * breatheExpand;
-
           const xOffset = topFlex * (Math.sin(breathePhase * 0.85) * 2.2) + midWave * 0.45 + inertiaShift + dragWiggle;
 
-          // Slight vertical overlap (+0.7px) prevents subpixel hairline seams between strips
           ctx.drawImage(
             img,
             0, sy, img.naturalWidth, srcStripH + 0.5,

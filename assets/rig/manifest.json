@@ -1,0 +1,42 @@
+{
+  "chibi_idle": {
+    "width": 458,
+    "height": 676,
+    "hipYRatio": 0.7869822485207101,
+    "kneeYRatio": 0.8742603550295858,
+    "hipLXRatio": 0.3834660773922386,
+    "hipRXRatio": 0.5250811444958613
+  },
+  "chibi_happy": {
+    "width": 597,
+    "height": 676,
+    "hipYRatio": 0.8210059171597633,
+    "kneeYRatio": 0.8875739644970414,
+    "hipLXRatio": 0.4220408594863365,
+    "hipRXRatio": 0.5431901356729052
+  },
+  "chibi_think": {
+    "width": 494,
+    "height": 676,
+    "hipYRatio": 0.7943786982248521,
+    "kneeYRatio": 0.8772189349112426,
+    "hipLXRatio": 0.38311874544047136,
+    "hipRXRatio": 0.5182466899150289
+  },
+  "chibi_work": {
+    "width": 456,
+    "height": 676,
+    "hipYRatio": 0.7943786982248521,
+    "kneeYRatio": 0.8772189349112426,
+    "hipLXRatio": 0.36773409427182413,
+    "hipRXRatio": 0.513778170325412
+  },
+  "original": {
+    "width": 489,
+    "height": 796,
+    "hipYRatio": 0.6042713567839196,
+    "kneeYRatio": 0.7537688442211056,
+    "hipLXRatio": 0.4160655013307848,
+    "hipRXRatio": 0.4901220516521852
+  }
+}
