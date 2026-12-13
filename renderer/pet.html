@@ -162,12 +162,21 @@
     const bubbleCloseEl = document.getElementById('bubbleClose');
     const modePillEl = document.getElementById('modePill');
 
+    // Top 36px of petWindow is clipped via SetWindowRgn so coordinates map 1:1 to screen workArea!
+    // Keep TOP_CLIP = 0 for coordinates, and keep ceiling/bubble safely below y=38.
+    const TOP_CLIP = 0;
+    const SAFE_TOP_Y = 38;
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+
     // HiDPI canvas setup
     let dpr = window.devicePixelRatio || 1;
     function resizeCanvas() {
       dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.round(window.innerWidth * dpr);
-      canvas.height = Math.round(window.innerHeight * dpr);
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+      canvas.width = Math.round(viewW * dpr);
+      canvas.height = Math.round(viewH * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     resizeCanvas();
@@ -194,11 +203,20 @@
     // ---------- App & Personality State ----------
     let appState = null;
     let chatOpen = false;
+    let userTyping = false;
     let isAiBusy = false;
     let aiMoodOverride = null; // 'thinking' | 'happy' | 'work' | null
     let aiMoodTimer = null;
     let bubbleTimer = null;
     let lastReportTime = 0;
+
+    function shouldPauseForChat() {
+      if (!chatOpen) return false;
+      const isMini = (appState?.config?.pet?.chatSizeMode || 'normal') === 'mini';
+      // In mini mode, Gamini keeps moving freely with the input bar following her,
+      // and only pauses politely while you're actively typing/hovering the input bar!
+      return isMini ? userTyping : true;
+    }
 
     // Click-through state
     let currentlyIgnoringMouse = true;
@@ -212,8 +230,8 @@
     // ---------- Physics & Soft-Body Motion State ----------
     // Anchor (x, y) is the bottom-center (feet position) of Gamini in viewport DIP coords!
     const pet = {
-      x: window.innerWidth - 140,
-      y: window.innerHeight - 6,
+      x: viewW - 140,
+      y: viewH - 6,
       vx: 0,
       vy: 0,
       baseW: 168,
@@ -236,14 +254,14 @@
 
       // Soft floating / airborne state
       isFloating: false,
-      floatAnchorY: window.innerHeight - 6,
+      floatAnchorY: viewH - 6,
       isGrounded: true,
 
       // Current anthropomorphic behavior state
-      state: 'idle', // 'idle' | 'stroll' | 'approach' | 'hop_prep' | 'airborne' | 'music' | 'study' | 'sleepy' | 'peek' | 'float_magic' | 'dragged' | 'celebrate'
+      state: 'idle',
       stateTimer: 2.2,
       stateElapsed: 0,
-      targetX: window.innerWidth - 140,
+      targetX: viewW - 140,
       walkPhase: 0,
       stepCount: 0,
       affection: 0,
@@ -527,8 +545,9 @@
     }
 
     function hitTest(clientX, clientY) {
+      const cy = clientY - TOP_CLIP;
       const b = getPetBounds();
-      if (clientX >= b.x && clientX <= b.x + b.width && clientY >= b.y && clientY <= b.y + b.height) {
+      if (clientX >= b.x && clientX <= b.x + b.width && cy >= b.y && cy <= b.y + b.height) {
         return true;
       }
       if (bubbleEl.classList.contains('show')) {
@@ -543,11 +562,10 @@
     // ---------- Anthropomorphic Personality Brain ----------
     function chooseNextBehavior(forcePlayful = false) {
       const wanderAllowed = appState?.config?.pet?.wander !== false;
-      const groundY = window.innerHeight - 6;
 
       pet.stateElapsed = 0;
 
-      if (!forcePlayful && (isGameMode() || !wanderAllowed || chatOpen || isAiBusy)) {
+      if (!forcePlayful && (isGameMode() || !wanderAllowed || shouldPauseForChat() || isAiBusy)) {
         pet.state = 'idle';
         pet.isCommanded = false;
         pet.stateTimer = 3.0;
@@ -701,7 +719,7 @@
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      const groundY = window.innerHeight - 6;
+      const groundY = viewH - 6;
       const margin = Math.max(76, pet.baseW * 0.48);
       pet.stateElapsed += dt;
       pet.boredom += dt;
@@ -731,9 +749,9 @@
           pet.facingTarget = -1;
         }
 
-        // Slight ceiling clamp
-        if (pet.y < pet.baseH + 10) {
-          pet.y = pet.baseH + 10;
+        // Slight ceiling clamp (keep Gamini below top 36px SetWindowRgn safe clip)
+        if (pet.y < pet.baseH + SAFE_TOP_Y) {
+          pet.y = pet.baseH + SAFE_TOP_Y;
           pet.vy = Math.abs(pet.vy) * 0.3;
         }
 
@@ -776,7 +794,7 @@
       } else if (pet.state === 'stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
         const dx = pet.targetX - pet.x;
         const absDx = Math.abs(dx);
-        const shouldStop = absDx < 8 || pet.stateElapsed > pet.stateTimer || (!pet.isCommanded && (isHovered || chatOpen || isAiBusy));
+        const shouldStop = absDx < 8 || pet.stateElapsed > pet.stateTimer || (!pet.isCommanded && (isHovered || shouldPauseForChat() || isAiBusy));
         if (shouldStop) {
           pet.vx *= 0.6;
           pet.state = 'idle';
@@ -840,7 +858,7 @@
         }
 
         // Natural cursor curiosity while idle (disabled in quiet Game Mode!)
-        if (pet.state === 'idle' && !chatOpen && !isAiBusy && !isGameMode()) {
+        if (pet.state === 'idle' && !shouldPauseForChat() && !isAiBusy && !isGameMode()) {
           const distToMouse = Math.hypot(mouse.x - pet.x, mouse.y - (pet.y - pet.baseH * 0.5));
           if (distToMouse < 340 && now - mouse.lastMoveTime < 1400) {
             pet.facingTarget = mouse.x >= pet.x ? 1 : -1;
@@ -939,7 +957,7 @@
 
     // ---------- Canvas Soft-Body Renderer (Live2D-like 40-strip mesh!) ----------
     function renderScene(now, dt, groundY) {
-      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      ctx.clearRect(0, 0, viewW, viewH);
 
       const img = getCurrentSpriteImage();
       const w = pet.baseW;
@@ -1100,17 +1118,26 @@
     }
 
     function syncOverlayUI(now) {
-      const bubbleX = Math.max(125, Math.min(window.innerWidth - 125, pet.x));
-      const bubbleY = Math.max(52, pet.y - pet.baseH - 8);
+      const bubbleX = Math.max(148, Math.min(viewW - 148, pet.x));
+      const bubbleY = Math.max(SAFE_TOP_Y + 96, pet.y - pet.baseH - 8);
       bubbleEl.style.left = `${bubbleX}px`;
       bubbleEl.style.top = `${bubbleY}px`;
 
       modePillEl.style.left = `${pet.x}px`;
-      modePillEl.style.top = `${Math.min(window.innerHeight - 24, pet.y - 24)}px`;
+      modePillEl.style.top = `${Math.min(TOP_CLIP + viewH - 24, TOP_CLIP + pet.y - 24)}px`;
       modePillEl.classList.toggle('show', isHovered && !isDragging);
 
-      // Report bounding rect to main process occasionally (for accurate chat window positioning)
-      if (now - lastReportTime > 120) {
+      // Report bounding rect at ~50fps whenever moving & chat is open so dialog follows Gamini smoothly!
+      const isMovingNow =
+        isDragging ||
+        pet.state === 'stroll' ||
+        pet.state === 'approach' ||
+        pet.state === 'dash_run' ||
+        pet.state === 'airborne' ||
+        pet.state === 'float_magic' ||
+        pet.isFloating;
+      const reportInterval = chatOpen && isMovingNow ? 18 : 110;
+      if (now - lastReportTime >= reportInterval) {
         lastReportTime = now;
         window.petAPI.reportPetRect(getPetBounds());
       }
@@ -1118,30 +1145,31 @@
 
     // ---------- Pointer Interactions (Click-through + Pick-up Physics + Pat-head) ----------
     window.addEventListener('mousemove', (e) => {
+      const cy = e.clientY - TOP_CLIP;
       const dxMouse = e.clientX - mouse.lastX;
       mouse.vx = dxMouse;
       mouse.x = e.clientX;
-      mouse.y = e.clientY;
+      mouse.y = cy;
       mouse.lastX = e.clientX;
       mouse.lastMoveTime = performance.now();
 
       // Detect playful mouse waving near Gamini (muted in Game Mode)
       if (!isGameMode()) {
-        const dist = Math.hypot(e.clientX - pet.x, e.clientY - (pet.y - pet.baseH * 0.5));
+        const dist = Math.hypot(e.clientX - pet.x, cy - (pet.y - pet.baseH * 0.5));
         if (dist < 260 && Math.abs(dxMouse) > 6) {
           mouse.teaseScore = Math.min(100, mouse.teaseScore + Math.abs(dxMouse) * 0.35);
         }
       }
 
       if (isDragging) {
-        const totalDist = Math.hypot(e.clientX - dragStartMouseX, e.clientY - dragStartMouseY);
+        const totalDist = Math.hypot(e.clientX - dragStartMouseX, cy - dragStartMouseY);
         if (!dragMoved && totalDist > 5) {
           dragMoved = true;
           document.body.style.cursor = 'grabbing';
         }
         if (dragMoved) {
-          const nextX = Math.max(40, Math.min(window.innerWidth - 40, e.clientX + dragOffsetX));
-          const nextY = Math.max(pet.baseH * 0.7, Math.min(window.innerHeight - 4, e.clientY + dragOffsetY));
+          const nextX = Math.max(40, Math.min(viewW - 40, e.clientX + dragOffsetX));
+          const nextY = Math.max(pet.baseH + SAFE_TOP_Y, Math.min(viewH - 4, cy + dragOffsetY));
           const stepDx = nextX - pet.x;
           pet.x = nextX;
           pet.y = nextY;
@@ -1211,13 +1239,14 @@
         return;
       }
 
+      const cy = e.clientY - TOP_CLIP;
       isDragging = true;
       dragMoved = false;
       dragChatterShown = false;
       dragStartMouseX = e.clientX;
-      dragStartMouseY = e.clientY;
+      dragStartMouseY = cy;
       dragOffsetX = pet.x - e.clientX;
-      dragOffsetY = pet.y - e.clientY;
+      dragOffsetY = pet.y - cy;
       dragSamples = [{ x: pet.x, y: pet.y, t: performance.now() }];
       pet.boredom = 0;
       setMouseIgnore(false);
@@ -1239,7 +1268,7 @@
           relVy = (last.y - first.y) / span;
         }
         const releaseSpeed = Math.hypot(relVx, relVy);
-        const groundY = window.innerHeight - 6;
+        const groundY = viewH - 6;
 
         if (releaseSpeed < 160 && groundY - pet.y > 110) {
           // Placed gently up in the air -> hover with magic starlight halo!
@@ -1315,7 +1344,15 @@
     window.petAPI.onPetStatus((status) => {
       if (typeof status?.chatOpen === 'boolean') {
         chatOpen = status.chatOpen;
-        if (chatOpen && !pet.isCommanded) {
+        if (!chatOpen) userTyping = false;
+        if (shouldPauseForChat() && !pet.isCommanded) {
+          pet.state = 'idle';
+          pet.stateTimer = 2;
+        }
+      }
+      if (typeof status?.userTyping === 'boolean') {
+        userTyping = status.userTyping;
+        if (userTyping && !pet.isCommanded && (pet.state === 'stroll' || pet.state === 'approach')) {
           pet.state = 'idle';
           pet.stateTimer = 2;
         }
@@ -1326,13 +1363,14 @@
       }
       if (status?.action === 'reset-pos') {
         pet.isFloating = false;
-        pet.x = window.innerWidth - 140;
-        pet.y = window.innerHeight - 6;
+        pet.x = viewW - 140;
+        pet.y = viewH - 6;
         pet.vx = 0;
         pet.vy = 0;
         pet.state = 'idle';
         impulseSquash(1.1, 0.9, 0);
         window.petAPI.savePetPos(pet.x, pet.y);
+        window.petAPI.reportPetRect(getPetBounds());
         return;
       }
       if (status?.broadcast) {
@@ -1376,12 +1414,12 @@
       // Restore saved position cleanly inside viewport
       const savedX = state.config.pet?.x;
       const savedY = state.config.pet?.y;
-      if (typeof savedX === 'number' && savedX > 50 && savedX < window.innerWidth - 50) {
+      if (typeof savedX === 'number' && savedX > 50 && savedX < viewW - 50) {
         pet.x = savedX;
       } else {
-        pet.x = window.innerWidth - 140;
+        pet.x = viewW - 140;
       }
-      const groundY = window.innerHeight - 6;
+      const groundY = viewH - 6;
       if (typeof savedY === 'number' && savedY > pet.baseH && savedY < groundY - 90) {
         pet.y = savedY;
         pet.floatAnchorY = savedY;

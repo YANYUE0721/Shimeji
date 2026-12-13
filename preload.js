@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('petAPI', {
   hideChat: () => ipcRenderer.send('chat:hide'),
   setIgnoreMouse: (ignore) => ipcRenderer.send('pet:set-ignore-mouse', ignore),
   reportPetRect: (rect) => ipcRenderer.send('pet:report-rect', rect),
+  setUserTyping: (isTyping) => ipcRenderer.send('chat:typing-state', isTyping),
   savePetPos: (x, y) => ipcRenderer.send('pet:save-pos', { x, y }),
   isChatOpen: () => ipcRenderer.invoke('pet:is-chat-open'),
   openPetMenu: () => ipcRenderer.send('pet:context-menu'),

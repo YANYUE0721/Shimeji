@@ -9,6 +9,8 @@ if (!gotLock) {
   app.quit();
 }
 
+const PET_TOP_CLIP = 36; // Top 36 DIP px physically clipped via Win32 SetWindowRgn -> impossible for Windows DWM titlebar to ever render!
+
 let petWindow = null;
 let chatWindow = null;
 let tray = null;
@@ -18,6 +20,8 @@ let petRectOnScreen = { x: 0, y: 0, width: 190, height: 220 };
 let gameWatcherProc = null;
 let autoGameDetected = false;
 let detectedGameName = '';
+let lastFollowMoveKey = '';
+let petWindowShown = false;
 
 // Portable data directory: prefer folder right next to portable .exe
 function resolveDataDir() {
@@ -212,35 +216,79 @@ function applyChatWindowSize(mode) {
   positionChatNearPet();
 }
 
-function positionChatNearPet() {
+function getNativeHwndStr(win) {
+  try {
+    if (!win || win.isDestroyed()) return '0';
+    const buf = win.getNativeWindowHandle();
+    return (buf.length >= 8 ? buf.readBigUInt64LE(0) : BigInt(buf.readUInt32LE(0))).toString();
+  } catch {
+    return '0';
+  }
+}
+
+function sendWinHelperCmd(cmdLine) {
+  try {
+    if (gameWatcherProc && !gameWatcherProc.killed && gameWatcherProc.stdin && gameWatcherProc.stdin.writable) {
+      gameWatcherProc.stdin.write(cmdLine + '\n');
+    }
+  } catch {}
+}
+
+function positionChatNearPet(useFastNativeMove = false) {
   if (!petWindow || !chatWindow || petWindow.isDestroyed() || chatWindow.isDestroyed()) return;
-  const winOrigin = petWindow.getBounds();
+  const display = screen.getPrimaryDisplay();
+  const wa = display.workArea;
+
+  // petRectOnScreen is reported in workArea-relative DIP coordinates
   const petBounds = {
-    x: winOrigin.x + Math.round(petRectOnScreen.x),
-    y: winOrigin.y + Math.round(petRectOnScreen.y),
+    x: wa.x + Math.round(petRectOnScreen.x),
+    y: wa.y + Math.round(petRectOnScreen.y),
     width: Math.round(petRectOnScreen.width),
     height: Math.round(petRectOnScreen.height),
   };
-  const chatBounds = chatWindow.getBounds();
-  const display = screen.getDisplayMatching(petBounds);
-  const wa = display.workArea;
+  const mode = getChatSizeMode();
+  const chatSize = getChatWindowSize(mode);
 
-  // Prefer left of pet; if not enough space, place on right
-  let x = petBounds.x - chatBounds.width - 14;
-  if (x < wa.x + 8) {
-    x = petBounds.x + petBounds.width + 14;
-  }
-  if (x + chatBounds.width > wa.x + wa.width - 8) {
-    x = wa.x + wa.width - chatBounds.width - 12;
+  let x;
+  let y;
+  if (mode === 'mini') {
+    // Mini input bar follows right beneath Gamini's feet (or neatly beside her if near bottom edge)
+    x = petBounds.x + Math.round((petBounds.width - chatSize.width) / 2);
+    y = petBounds.y + petBounds.height + 6;
+    if (y + chatSize.height > wa.y + wa.height - 6) {
+      // Near taskbar bottom -> tuck cleanly to left or right of Gamini
+      y = petBounds.y + petBounds.height - chatSize.height - 4;
+      x = petBounds.x - chatSize.width - 12;
+      if (x < wa.x + 8) {
+        x = petBounds.x + petBounds.width + 12;
+      }
+    }
+  } else {
+    // Full / expanded panel -> prefer left of pet, fallback right
+    x = petBounds.x - chatSize.width - 14;
+    if (x < wa.x + 8) {
+      x = petBounds.x + petBounds.width + 14;
+    }
+    y = petBounds.y + petBounds.height - chatSize.height;
   }
 
-  let y = petBounds.y + petBounds.height - chatBounds.height;
-  if (y < wa.y + 8) y = wa.y + 8;
-  if (y + chatBounds.height > wa.y + wa.height - 8) {
-    y = wa.y + wa.height - chatBounds.height - 8;
-  }
+  // Clamp strictly inside workArea
+  x = Math.max(wa.x + 8, Math.min(wa.x + wa.width - chatSize.width - 8, Math.round(x)));
+  y = Math.max(wa.y + 8, Math.min(wa.y + wa.height - chatSize.height - 8, Math.round(y)));
 
-  chatWindow.setPosition(Math.round(x), Math.round(y), false);
+  const key = `${x},${y}`;
+  if (useFastNativeMove) {
+    if (key === lastFollowMoveKey) return;
+    lastFollowMoveKey = key;
+    const chatHwnd = getNativeHwndStr(chatWindow);
+    if (chatHwnd !== '0' && gameWatcherProc && !gameWatcherProc.killed) {
+      const phys = screen.dipToScreenPoint({ x, y });
+      sendWinHelperCmd(`MOVE ${chatHwnd} ${Math.round(phys.x)} ${Math.round(phys.y)}`);
+      return;
+    }
+  }
+  lastFollowMoveKey = key;
+  chatWindow.setPosition(x, y, false);
 }
 
 function isEffectiveGameMode() {
@@ -269,121 +317,51 @@ function broadcastState() {
   updateTrayMenu();
 }
 
-// Persistent ultra-lightweight Windows helper (0% idle CPU, checks every 4s):
-// 1) Strips Win32 WS_CAPTION/WS_THICKFRAME from petWindow HWND -> 100% impossible for Windows 11 DWM to ever draw a white titlebar!
-// 2) Detects D3D fullscreen games, game launcher install paths, Unreal -Win64-Shipping games, and popular game processes.
+function resolveWinHelperPath() {
+  const unpacked = path.join(__dirname.replace('app.asar', 'app.asar.unpacked'), 'assets', 'winhelper.exe');
+  if (fs.existsSync(unpacked)) return unpacked;
+  return path.join(__dirname, 'assets', 'winhelper.exe');
+}
+
+function revealPetWindowSafely() {
+  if (petWindowShown || !petWindow || petWindow.isDestroyed()) return;
+  petWindowShown = true;
+  const wa = screen.getPrimaryDisplay().workArea;
+  try {
+    // Kernel SetWindowRgn physically clips top 36 DIP px where Windows DWM could ever paint a titlebar!
+    petWindow.setShape([{ x: 0, y: PET_TOP_CLIP, width: wa.width, height: wa.height - PET_TOP_CLIP }]);
+  } catch {}
+  petWindow.showInactive();
+  if (stateConfig.pet.alwaysOnTop) {
+    petWindow.setAlwaysOnTop(true, 'screen-saver');
+  }
+  petWindow.setIgnoreMouseEvents(true, { forward: true });
+}
+
+// Persistent 10KB native C# Win32 helper (<20ms startup, 0% idle CPU):
+// 1) Disables DWM non-client rendering + strips WS_CAPTION -> 0 white titlebar guaranteed
+// 2) Moves chatWindow via Win32 SetWindowPos(SWP_NOSIZE) -> 60fps smooth follow with 0 DPI resize drift
+// 3) Auto-detects games (D3D fullscreen, Steam/Epic/WeGame/HoYo/War Thunder/UE)
 function startGameWatcher() {
   if (process.platform !== 'win32' || gameWatcherProc) return;
 
-  let petHwndStr = '0';
-  try {
-    if (petWindow && !petWindow.isDestroyed()) {
-      const buf = petWindow.getNativeWindowHandle();
-      petHwndStr = (buf.length >= 8 ? buf.readBigUInt64LE(0) : BigInt(buf.readUInt32LE(0))).toString();
-    }
-  } catch {}
-
-  const psScript = `
-$ErrorActionPreference = 'SilentlyContinue'
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
-public static class GameDetectNative {
-  [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
-  [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
-  [DllImport("user32.dll", EntryPoint="SetWindowLongPtrW")] public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
-  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
-
-  public static void EnsurePopupNoCaption(long hwndVal) {
-    if (hwndVal <= 0) return;
-    IntPtr hWnd = new IntPtr(hwndVal);
-    long style = GetWindowLongPtr(hWnd, -16).ToInt64();
-    long clean = (style & ~0x00CF0000L) | 0x80000000L;
-    long ex = GetWindowLongPtr(hWnd, -20).ToInt64();
-    long cleanEx = (ex & ~0x00040000L) | 0x08000080L; // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, remove WS_EX_APPWINDOW
-    bool changed = false;
-    if (clean != style) {
-      SetWindowLongPtr(hWnd, -16, new IntPtr(clean));
-      changed = true;
-    }
-    if (cleanEx != ex) {
-      SetWindowLongPtr(hWnd, -20, new IntPtr(cleanEx));
-      changed = true;
-    }
-    if (changed) {
-      SetWindowPos(hWnd, IntPtr.Zero, 0, 0, 0, 0, 0x0037);
-    }
+  const helperExe = resolveWinHelperPath();
+  if (!fs.existsSync(helperExe)) {
+    revealPetWindowSafely();
+    return;
   }
-}
-"@
-$petHwnd = [int64]${petHwndStr}
-for ($k = 0; $k -lt 6; $k++) {
-  [GameDetectNative]::EnsurePopupNoCaption($petHwnd)
-  Start-Sleep -Milliseconds 250
-}
-$knownGames = @(
-  'aces','warthunder','leagueoflegends','league of legends','valorant-win64-shipping','valorant','cs2','csgo','dota2',
-  'genshinimpact','yuanshen','starrail','zenlesszonezero','bh3','naraka','narakabladepoint',
-  'tslgame','r5apex','overwatch','eldenring','cyberpunk2077','gta5','gtav','rdr2',
-  'minecraft.windows','palworld','wow','wowclassic','ffxiv_dx11','monsterhunterworld','monsterhunterrise',
-  'monsterhunterwilds','helldivers2','forzahorizon5','hearthstone','escapefromtarkov','terraria',
-  'stardew valley','hollow_knight','balatro','crossfire','dnf','deltaforce','blackmythwukong',
-  'wuthering waves','client-win64-shipping','pubg','bf2042','cod','destiny2','warframe.x64',
-  'honkai','nikke','bluearchive','snowbreak','endfield','lostark','poe','pathofexile'
-)
-$nonGameExes = @('explorer','gamini','electron','chrome','msedge','firefox','code','antigravity','wechat','qq','discord','obs64','vlc','potplayermini64','notepad','windowsterminal','powershell','cmd','taskmgr')
-while ($true) {
-  [GameDetectNative]::EnsurePopupNoCaption($petHwnd)
-  $isGame = $false
-  $gameName = ''
-  try {
-    $qState = 0
-    [void][GameDetectNative]::SHQueryUserNotificationState([ref]$qState)
-    $hwnd = [GameDetectNative]::GetForegroundWindow()
-    $pidVal = [uint32]0
-    if ($hwnd -ne [IntPtr]::Zero) {
-      [void][GameDetectNative]::GetWindowThreadProcessId($hwnd, [ref]$pidVal)
-    }
-    if ($pidVal -gt 0) {
-      $proc = Get-Process -Id $pidVal -ErrorAction SilentlyContinue
-      if ($proc) {
-        $pname = $proc.ProcessName.ToLower()
-        $ppath = ''
-        try { $ppath = $proc.Path.ToLower() } catch {}
-        if ($nonGameExes -notcontains $pname) {
-          if ($qState -eq 3) {
-            # QUNS_RUNNING_D3D_FULL_SCREEN (Direct3D exclusive fullscreen game)
-            $isGame = $true
-            $gameName = $proc.ProcessName
-          } elseif ($knownGames -contains $pname) {
-            $isGame = $true
-            $gameName = $proc.ProcessName
-          } elseif ($pname -match '-win64-shipping$' -or $pname -match '-shipping$') {
-            $isGame = $true
-            $gameName = $proc.ProcessName
-          } elseif ($ppath -match '\\\\(steamapps\\\\common|epic games|riot games|wegameapps|mihoyo|hoyoplay|wuthering waves|war thunder|battle\\.net|ubisoft game launcher|ea games|origin games|xboxgames)\\\\') {
-            $isGame = $true
-            $gameName = $proc.ProcessName
-          }
-        }
-      }
-    }
-  } catch {}
-  Write-Output ("GAME:" + $(if ($isGame) { "1" } else { "0" }) + ":" + $gameName)
-  Start-Sleep -Seconds 4
-}
-`;
+
+  const petHwnd = getNativeHwndStr(petWindow);
+  const chatHwnd = getNativeHwndStr(chatWindow);
 
   try {
-    const encoded = Buffer.from(psScript, 'utf16le').toString('base64');
-    gameWatcherProc = spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded], {
+    gameWatcherProc = spawn(helperExe, [petHwnd, chatHwnd], {
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: ['pipe', 'pipe', 'ignore'],
     });
+
+    // Safety fallback if READY hasn't arrived within 400ms
+    const fallbackTimer = setTimeout(() => revealPetWindowSafely(), 400);
 
     let buf = '';
     gameWatcherProc.stdout.on('data', (chunk) => {
@@ -392,6 +370,11 @@ while ($true) {
       buf = lines.pop() || '';
       for (const line of lines) {
         const trimmed = line.trim();
+        if (trimmed === 'READY') {
+          clearTimeout(fallbackTimer);
+          revealPetWindowSafely();
+          continue;
+        }
         if (!trimmed.startsWith('GAME:')) continue;
         const parts = trimmed.split(':');
         const detected = parts[1] === '1';
@@ -408,13 +391,15 @@ while ($true) {
       gameWatcherProc = null;
     });
   } catch (err) {
-    console.error('Failed starting game watcher:', err);
+    console.error('Failed starting winhelper:', err);
+    revealPetWindowSafely();
   }
 }
 
 function stopGameWatcher() {
   if (gameWatcherProc) {
     try {
+      sendWinHelperCmd('QUIT');
       gameWatcherProc.kill();
     } catch {}
     gameWatcherProc = null;
@@ -431,16 +416,18 @@ function createPetWindow() {
     height: vis.height,
   };
 
-  // Full work-area transparent click-through overlay.
-  // focusable: false (WS_EX_NOACTIVATE) prevents Windows 11 DWM from ever painting
-  // a white titlebar when the user clicks or drags the pet!
+  // Start hidden (show: false) covering exact workArea:
+  // winhelper disables DWM non-client rendering + strips WS_CAPTION + setShape clips top 36px BEFORE showInactive()!
   petWindow = new BrowserWindow({
     x: wa.x,
     y: wa.y,
     width: wa.width,
-    height: wa.height - 1,
+    height: wa.height,
+    show: false,
     transparent: true,
     backgroundColor: '#00000000',
+    backgroundMaterial: 'none',
+    roundedCorners: false,
     frame: false,
     resizable: false,
     focusable: false,
@@ -456,12 +443,7 @@ function createPetWindow() {
   });
 
   petWindow.setMenu(null);
-  if (stateConfig.pet.alwaysOnTop) {
-    petWindow.setAlwaysOnTop(true, 'screen-saver');
-  }
-  // Default click-through with mousemove forwarding so desktop apps work seamlessly
-  petWindow.setIgnoreMouseEvents(true, { forward: true });
-
+  petWindow.setTitle('');
   petWindow.loadFile(path.join(__dirname, 'renderer', 'pet.html'));
 
   petWindow.on('closed', () => {
@@ -477,6 +459,8 @@ function createChatWindow() {
     height: size.height,
     show: false,
     transparent: true,
+    backgroundColor: '#00000000',
+    roundedCorners: false,
     frame: false,
     resizable: mode !== 'mini',
     minWidth: mode === 'mini' ? 280 : 360,
@@ -507,9 +491,11 @@ function toggleChatWindow(forceShow = null) {
   }
   const shouldShow = forceShow !== null ? forceShow : !chatWindow.isVisible();
   if (shouldShow) {
-    positionChatNearPet();
+    lastFollowMoveKey = '';
+    positionChatNearPet(false);
     chatWindow.show();
     chatWindow.focus();
+    sendWinHelperCmd(`CHAT ${getNativeHwndStr(chatWindow)}`);
     chatWindow.webContents.send('chat:opened');
   } else {
     chatWindow.hide();
@@ -978,7 +964,20 @@ ipcMain.on('pet:set-ignore-mouse', (_, ignore) => {
 
 ipcMain.on('pet:report-rect', (_, rect) => {
   if (rect && typeof rect.x === 'number') {
+    const moved =
+      Math.abs(rect.x - petRectOnScreen.x) >= 1 ||
+      Math.abs(rect.y - petRectOnScreen.y) >= 1;
     petRectOnScreen = rect;
+    // Whenever Gamini moves (walk/hop/drag/float), open dialog smoothly follows her via Win32 SWP_NOSIZE!
+    if (moved && chatWindow && !chatWindow.isDestroyed() && chatWindow.isVisible()) {
+      positionChatNearPet(true);
+    }
+  }
+});
+
+ipcMain.on('chat:typing-state', (_, isTyping) => {
+  if (petWindow && !petWindow.isDestroyed()) {
+    petWindow.webContents.send('pet:status', { userTyping: Boolean(isTyping) });
   }
 });
 

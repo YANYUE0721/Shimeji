@@ -204,6 +204,9 @@ function renderHeaderAndTheme() {
   const sizeMode = cfg.pet?.chatSizeMode || (cfg.pet?.expandedChat ? 'expanded' : 'normal');
   const isMini = sizeMode === 'mini';
   document.body.classList.toggle('mini-mode', isMini);
+  chatInput.placeholder = isMini
+    ? '和 Gamini 说点什么… (Enter 发送)'
+    : '和 Gamini 说点什么… (Enter 发送，Shift+Enter 换行)';
   if (isMini) {
     document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === 'chat'));
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-chat'));
@@ -627,10 +630,21 @@ document.getElementById('btnCompressNow').onclick = () =>
 
 btnSend.onclick = sendCurrentMessage;
 
+let chatMouseInside = false;
+let chatInputFocused = false;
+function syncTypingState() {
+  window.petAPI.setUserTyping(chatMouseInside || (chatInputFocused && chatInput.value.trim().length > 0));
+}
+document.addEventListener('mouseenter', () => { chatMouseInside = true; syncTypingState(); });
+document.addEventListener('mouseleave', () => { chatMouseInside = false; syncTypingState(); });
+chatInput.addEventListener('focus', () => { chatInputFocused = true; syncTypingState(); });
+chatInput.addEventListener('blur', () => { chatInputFocused = false; syncTypingState(); });
+
 chatInput.addEventListener('input', () => {
   chatInput.style.height = 'auto';
   chatInput.style.height = Math.min(130, chatInput.scrollHeight) + 'px';
   updateTokenEstimate();
+  syncTypingState();
 });
 
 chatInput.addEventListener('keydown', (e) => {
