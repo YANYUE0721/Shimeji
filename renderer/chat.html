@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Gamini · 对话面板</title>
+  <link rel="stylesheet" href="chat.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="header">
+      <div class="header-left">
+        <img class="avatar" id="headerAvatar" src="../assets/icon.png" alt="avatar" />
+        <div class="title-block">
+          <div class="title-name" id="headerName">Gamini</div>
+          <div class="title-sub" id="headerSub">DeepSeek 持续记忆</div>
+        </div>
+      </div>
+
+      <div class="mode-switch" title="一键切换聊天模式">
+        <button class="mode-btn" id="btnModeCasual">✦ 闲聊</button>
+        <button class="mode-btn" id="btnModeEfficiency">⚡ 效率</button>
+      </div>
+
+      <div class="header-actions">
+        <button class="icon-btn" id="btnMiniMode" title="切换迷你小窗（仅留输入条，立绘头顶播报）">▾</button>
+        <button class="icon-btn" id="btnExpand" title="切换放大 / 紧凑窗口">⤢</button>
+        <button class="icon-btn" id="btnHide" title="收起回桌宠">✕</button>
+      </div>
+    </header>
+
+    <!-- Sub Navigation -->
+    <nav class="nav-tabs">
+      <div class="tab-group">
+        <button class="tab-btn active" data-view="chat">💬 对话</button>
+        <button class="tab-btn" data-view="memory">🧠 记忆</button>
+        <button class="tab-btn" data-view="cards">🃏 角色卡</button>
+        <button class="tab-btn" data-view="settings">⚙️ 设置</button>
+      </div>
+      <button class="form-chip" id="btnToggleForm" title="切换 Q 版差分 / 原画立绘">切换：原画</button>
+    </nav>
+
+    <!-- VIEW 1: Chat -->
+    <section class="view active" id="view-chat">
+      <div class="status-strip">
+        <div class="status-left">
+          <button class="mini-pill" id="btnQuickModel" title="点击切换 DeepSeek 模型">deepseek-chat</button>
+          <span id="statusMemoryHint">窗口 8 轮 · 记忆 0 条</span>
+        </div>
+        <button class="compress-mini-btn" id="btnQuickCompress" title="将较早对话浓缩进摘要与长期记忆，保持极低 Token 消耗">✨ 整理记忆</button>
+      </div>
+
+      <div class="messages" id="messagesList"></div>
+
+      <div class="composer">
+        <div class="token-bar">
+          <span id="tokenEstimateText">本次发送预估：<span class="token-highlight">~0</span> Tokens</span>
+          <span id="cacheTipText">缓存友好排序已开启</span>
+        </div>
+        <div class="input-row">
+          <button class="mini-expand-btn" id="btnMiniExpand" title="展开完整聊天面板">▴</button>
+          <textarea class="chat-input" id="chatInput" rows="1" placeholder="和 Gamini 说点什么… (Enter 发送，Shift+Enter 换行)"></textarea>
+          <button class="send-btn" id="btnSend">发送</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: Three-layer Memory -->
+    <section class="view" id="view-memory">
+      <div class="scroll-pane">
+        <div class="panel-card">
+          <h4>
+            <span>🧠 三层省 Token 持续记忆</span>
+            <button class="btn primary" id="btnCompressNow">✨ 立即智能整理</button>
+          </h4>
+          <p class="hint" id="memoryStatsText">
+            每次发消息只携带「固定记忆前缀 + 最近 N 轮原话」，即使聊上几千句，每次消耗的 Token 依然稳定在很低水平，并自动命中 DeepSeek 上下文缓存。
+          </p>
+          <div class="field">
+            <label>
+              <span>短期滑动窗口（每次发送最近几轮原话）</span>
+              <strong id="lblWindowTurns">8 轮</strong>
+            </label>
+            <input type="range" id="rangeWindowTurns" min="2" max="20" step="1" value="8" />
+          </div>
+          <div class="switch-row">
+            <span>每新增满 10 轮自动后台整理一次记忆</span>
+            <input type="checkbox" id="chkAutoSummarize" />
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4><span>📌 长期记忆库（核心事实 / 偏好）</span></h4>
+          <div class="input-row">
+            <input class="text-input" id="inputNewFact" placeholder="手动添加一条记忆，如：我叫阿明，偏好简洁代码…" />
+            <button class="btn primary" id="btnAddFact">添加</button>
+          </div>
+          <div class="fact-list" id="factList"></div>
+        </div>
+
+        <div class="panel-card">
+          <h4>
+            <span>📜 过往对话摘要</span>
+            <button class="btn" id="btnSaveSummary">保存摘要</button>
+          </h4>
+          <textarea class="textarea-input" id="txtSummary" rows="5" placeholder="整理记忆后会自动浓缩生成过往摘要，你也可以随时手动修改…"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: Character Cards -->
+    <section class="view" id="view-cards">
+      <div class="scroll-pane">
+        <div class="panel-card">
+          <h4><span>🃏 我的角色卡</span></h4>
+          <div class="btn-row">
+            <button class="btn primary" id="btnNewCard">＋ 新建角色卡</button>
+            <button class="btn" id="btnImportCard">📥 导入 JSON</button>
+            <button class="btn" id="btnExportCard">📤 导出当前卡</button>
+          </div>
+          <div class="card-grid" id="cardList"></div>
+        </div>
+
+        <div class="panel-card" id="cardEditorPanel">
+          <h4>
+            <span>✏️ 编辑当前角色卡</span>
+            <button class="btn primary" id="btnSaveCard">保存修改</button>
+          </h4>
+          <div class="field">
+            <label>角色名称</label>
+            <input class="text-input" id="editCardName" />
+          </div>
+          <div class="field">
+            <label>角色简介</label>
+            <input class="text-input" id="editCardSub" />
+          </div>
+          <div class="field">
+            <label>核心人设 / System Prompt</label>
+            <textarea class="textarea-input" id="editCardPrompt" rows="4"></textarea>
+          </div>
+          <div class="field">
+            <label>启动开场白（桌宠气泡问候）</label>
+            <input class="text-input" id="editCardGreeting" />
+          </div>
+          <div class="field">
+            <label>桌宠外观皮肤</label>
+            <div class="btn-row">
+              <button class="btn" id="btnUseBuiltinSkin">使用内置 Gamini（Q版+原画）</button>
+              <button class="btn" id="btnPickCustomSkin">选择自定义 PNG/GIF</button>
+            </div>
+          </div>
+          <div class="btn-row" id="cardDeleteRow">
+            <button class="btn danger" id="btnDeleteCard">删除此角色卡</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: Settings -->
+    <section class="view" id="view-settings">
+      <div class="scroll-pane">
+        <div class="panel-card">
+          <h4><span>🔑 DeepSeek API 配置</span></h4>
+          <div class="field">
+            <label>API Key（仅保存在你本地电脑）</label>
+            <input class="text-input" type="password" id="cfgApiKey" placeholder="sk-xxxxxxxxxxxxxxxx" />
+          </div>
+          <div class="field">
+            <label>API Base URL</label>
+            <input class="text-input" id="cfgBaseUrl" placeholder="https://api.deepseek.com" />
+          </div>
+          <div class="field">
+            <label>默认模型</label>
+            <select class="select-input" id="cfgModel">
+              <option value="deepseek-chat">deepseek-chat（DeepSeek-V3 极速均衡）</option>
+              <option value="deepseek-reasoner">deepseek-reasoner（DeepSeek-R1 深度思考）</option>
+            </select>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" id="btnSaveApi">保存 API 配置</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4><span>🎛️ 双模式参数微调</span></h4>
+          <div class="field">
+            <label><span>✦ 自由闲聊温度 (Temperature)</span><strong id="lblCasualTemp">1.20</strong></label>
+            <input type="range" id="cfgCasualTemp" min="0" max="1.6" step="0.05" value="1.2" />
+          </div>
+          <div class="field">
+            <label><span>⚡ 效率助手温度 (Temperature)</span><strong id="lblEffTemp">0.35</strong></label>
+            <input type="range" id="cfgEffTemp" min="0" max="1.2" step="0.05" value="0.35" />
+          </div>
+          <div class="field">
+            <label>自由闲聊附加指令</label>
+            <textarea class="textarea-input" id="cfgCasualPrompt" rows="2"></textarea>
+          </div>
+          <div class="field">
+            <label>效率助手附加指令</label>
+            <textarea class="textarea-input" id="cfgEffPrompt" rows="2"></textarea>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" id="btnSaveModes">保存模式参数</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4><span>🐾 桌宠外观与窗口</span></h4>
+          <div class="field">
+            <label><span>桌宠大小缩放</span><strong id="lblPetScale">100%</strong></label>
+            <input type="range" id="cfgPetScale" min="0.6" max="1.5" step="0.05" value="1.0" />
+          </div>
+          <div class="switch-row">
+            <span>🎮 自动检测电脑游戏（开游戏自动安静）</span>
+            <input type="checkbox" id="cfgAutoGameDetect" />
+          </div>
+          <div class="switch-row">
+            <span>🎮 手动游戏模式（强制安静勿扰）</span>
+            <input type="checkbox" id="cfgGameMode" />
+          </div>
+          <div class="switch-row">
+            <span>立绘头顶实时播报回复</span>
+            <input type="checkbox" id="cfgBroadcastOnPet" />
+          </div>
+          <div class="switch-row">
+            <span>聊天使用迷你小窗模式（仅保留输入条）</span>
+            <input type="checkbox" id="cfgMiniChatMode" />
+          </div>
+          <div class="switch-row">
+            <span>允许 Gamini 在桌面自由走动</span>
+            <input type="checkbox" id="cfgPetWander" />
+          </div>
+          <div class="switch-row">
+            <span>始终置顶在桌面最前方</span>
+            <input type="checkbox" id="cfgAlwaysOnTop" />
+          </div>
+          <div class="switch-row">
+            <span>界面主题</span>
+            <div class="btn-row">
+              <button class="btn" id="btnThemeDark">🌙 深空星夜</button>
+              <button class="btn" id="btnThemeLight">☀️ 浅色星云</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4><span>💾 本地数据与备份</span></h4>
+          <p class="hint" id="dataDirText">数据目录：读取中…</p>
+          <div class="btn-row">
+            <button class="btn" id="btnOpenDataDir">📂 打开数据目录</button>
+            <button class="btn" id="btnExportBackup">📦 导出完整备份</button>
+            <button class="btn danger" id="btnClearHistory">🗑️ 清空对话（保留记忆）</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <script src="chat.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+# Dependencies
+node_modules/
+
+# Build outputs (publish Gamini.exe via GitHub Releases instead of committing binaries)
+dist/
+
+# User local private data (API keys, chat history, memory, custom cards)
+StarlightPet_Data/
+*.log
+.DS_Store
+Thumbs.db

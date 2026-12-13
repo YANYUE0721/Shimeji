@@ -1,0 +1,1401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title></title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      font-family: 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
+    }
+
+    #stageCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      pointer-events: none;
+    }
+
+    /* Multi-line live speech broadcast bubble anchored above Gamini */
+    #bubble {
+      position: fixed;
+      left: 0;
+      top: 0;
+      transform: translate(-50%, -100%) scale(0.92);
+      min-width: 110px;
+      max-width: 286px;
+      padding: 9px 13px;
+      border-radius: 16px;
+      background: rgba(20, 16, 46, 0.94);
+      border: 1px solid rgba(167, 139, 250, 0.62);
+      color: #f4f1ff;
+      font-size: 12.5px;
+      line-height: 1.52;
+      box-shadow: 0 12px 30px rgba(14, 10, 42, 0.52), 0 0 16px rgba(139, 92, 246, 0.32);
+      backdrop-filter: blur(14px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 30;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    #bubble::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: -5px;
+      width: 10px;
+      height: 10px;
+      background: rgba(20, 16, 46, 0.94);
+      border-right: 1px solid rgba(167, 139, 250, 0.62);
+      border-bottom: 1px solid rgba(167, 139, 250, 0.62);
+      transform: translateX(-50%) rotate(45deg);
+    }
+
+    #bubble.show {
+      opacity: 1;
+      transform: translate(-50%, -100%) scale(1);
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    .bubble-text {
+      max-height: 112px;
+      overflow: hidden;
+    }
+
+    .bubble-footer {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 6px;
+      padding-top: 5px;
+      border-top: 1px dashed rgba(167, 139, 250, 0.28);
+      font-size: 10.5px;
+      color: #b7aed8;
+    }
+
+    .bubble-footer.visible {
+      display: flex;
+    }
+
+    .bubble-close {
+      border: none;
+      background: transparent;
+      color: #c4b5fd;
+      cursor: pointer;
+      font-size: 11px;
+      padding: 0 3px;
+    }
+
+    .bubble-close:hover {
+      color: #fff;
+    }
+
+    #modePill {
+      position: fixed;
+      left: 0;
+      top: 0;
+      transform: translate(-50%, 0);
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #fff;
+      background: linear-gradient(135deg, rgba(236, 72, 153, 0.88), rgba(139, 92, 246, 0.92));
+      border: 1px solid rgba(255, 255, 255, 0.34);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, background 0.3s ease;
+      z-index: 25;
+      white-space: nowrap;
+    }
+
+    #modePill.efficiency {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.9), rgba(99, 102, 241, 0.94));
+    }
+
+    #modePill.game-mode {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.88), rgba(79, 70, 229, 0.92));
+    }
+
+    #modePill.show {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stageCanvas"></canvas>
+  <div id="bubble">
+    <div class="bubble-text" id="bubbleText"></div>
+    <div class="bubble-footer" id="bubbleFooter">
+      <span id="bubblePager">点击继续</span>
+      <button class="bubble-close" id="bubbleClose" title="关闭播报">✕</button>
+    </div>
+  </div>
+  <div id="modePill">✦ 自由闲聊</div>
+
+  <script>
+    const canvas = document.getElementById('stageCanvas');
+    const ctx = canvas.getContext('2d');
+    const bubbleEl = document.getElementById('bubble');
+    const bubbleTextEl = document.getElementById('bubbleText');
+    const bubbleFooterEl = document.getElementById('bubbleFooter');
+    const bubblePagerEl = document.getElementById('bubblePager');
+    const bubbleCloseEl = document.getElementById('bubbleClose');
+    const modePillEl = document.getElementById('modePill');
+
+    // HiDPI canvas setup
+    let dpr = window.devicePixelRatio || 1;
+    function resizeCanvas() {
+      dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(window.innerWidth * dpr);
+      canvas.height = Math.round(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    // Preload all sprites cleanly
+    const SPRITE_URLS = {
+      original: '../assets/original.png',
+      idle: '../assets/chibi_idle.png',
+      happy: '../assets/chibi_happy.png',
+      thinking: '../assets/chibi_think.png',
+      work: '../assets/chibi_work.png',
+    };
+    const images = {};
+    let customImg = null;
+    let customImgUrl = '';
+
+    for (const [k, url] of Object.entries(SPRITE_URLS)) {
+      const img = new Image();
+      img.src = url;
+      images[k] = img;
+    }
+
+    // ---------- App & Personality State ----------
+    let appState = null;
+    let chatOpen = false;
+    let isAiBusy = false;
+    let aiMoodOverride = null; // 'thinking' | 'happy' | 'work' | null
+    let aiMoodTimer = null;
+    let bubbleTimer = null;
+    let lastReportTime = 0;
+
+    // Click-through state
+    let currentlyIgnoringMouse = true;
+    function setMouseIgnore(ignore) {
+      if (currentlyIgnoringMouse === ignore) return;
+      currentlyIgnoringMouse = ignore;
+      window.petAPI.setIgnoreMouse(ignore);
+      document.body.style.cursor = ignore ? 'default' : (isDragging ? 'grabbing' : 'grab');
+    }
+
+    // ---------- Physics & Soft-Body Motion State ----------
+    // Anchor (x, y) is the bottom-center (feet position) of Gamini in viewport DIP coords!
+    const pet = {
+      x: window.innerWidth - 140,
+      y: window.innerHeight - 6,
+      vx: 0,
+      vy: 0,
+      baseW: 168,
+      baseH: 196,
+
+      // Smooth 3D-like turnaround (-1 = facing left, +1 = facing right)
+      facingTarget: 1,
+      facingScaleX: 1,
+
+      // Second-order damped springs for organic squash/stretch & sway
+      scaleX: 1,
+      scaleY: 1,
+      scaleVx: 0,
+      scaleVy: 0,
+
+      tilt: 0,      // body rotation in radians
+      tiltV: 0,
+      hairLag: 0,   // delayed inertia for wavy hair & skirt (Live2D-like overlapping action)
+      hairLagV: 0,
+
+      // Soft floating / airborne state
+      isFloating: false,
+      floatAnchorY: window.innerHeight - 6,
+      isGrounded: true,
+
+      // Current anthropomorphic behavior state
+      state: 'idle', // 'idle' | 'stroll' | 'approach' | 'hop_prep' | 'airborne' | 'music' | 'study' | 'sleepy' | 'peek' | 'float_magic' | 'dragged' | 'celebrate'
+      stateTimer: 2.2,
+      stateElapsed: 0,
+      targetX: window.innerWidth - 140,
+      walkPhase: 0,
+      stepCount: 0,
+      affection: 0,
+      boredom: 0,
+    };
+
+    // Particles rendered directly on canvas at 60fps (butter smooth, zero DOM overhead!)
+    const particles = [];
+    function emitParticles(x, y, count = 6, type = 'star') {
+      const sets = {
+        star:  { chars: ['✦', '✧', '★', '⋆'], colors: ['#f472b6', '#fbbf24', '#a78bfa', '#38bdf8'] },
+        heart: { chars: ['♡', '♥', '✦'], colors: ['#f472b6', '#fb7185', '#c084fc'] },
+        music: { chars: ['♪', '♫', '♩'], colors: ['#38bdf8', '#f472b6', '#fbbf24', '#a78bfa'] },
+        sleep: { chars: ['z', 'Z', 'zZz'], colors: ['#c4b5fd', '#93c5fd', '#e9d5ff'] },
+        idea:  { chars: ['✦', '!', '✧'], colors: ['#fbbf24', '#f472b6', '#38bdf8'] },
+        pout:  { chars: ['💢', '!', '⚡'], colors: ['#fb7185', '#f97316', '#fbbf24'] },
+      };
+      const cfg = sets[type] || sets.star;
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x: x + (Math.random() - 0.5) * 34,
+          y: y + (Math.random() - 0.5) * 18,
+          vx: (Math.random() - 0.5) * (type === 'sleep' ? 18 : 65),
+          vy: type === 'sleep' ? -(22 + Math.random() * 18) : -(45 + Math.random() * 65),
+          life: 0,
+          maxLife: type === 'sleep' ? 1.8 : (0.75 + Math.random() * 0.45),
+          char: cfg.chars[i % cfg.chars.length],
+          color: cfg.colors[i % cfg.colors.length],
+          size: type === 'sleep' ? (11 + Math.random() * 5) : (12 + Math.random() * 6),
+          rot: (Math.random() - 0.5) * 0.5,
+        });
+      }
+    }
+
+    // Ambient floating stars orbiting gently around Gamini
+    const ambientStars = [
+      { angle: 0.4, rx: 0.52, ry: 0.34, speed: 0.9, size: 7.5, color: '#f472b6' },
+      { angle: 2.5, rx: 0.56, ry: 0.38, speed: -0.75, size: 6.0, color: '#fbbf24' },
+      { angle: 4.3, rx: 0.48, ry: 0.30, speed: 1.15, size: 5.2, color: '#38bdf8' },
+    ];
+
+    // Cursor tracking for organic curiosity & head tilt
+    const mouse = {
+      x: window.innerWidth / 2,
+      y: window.innerHeight / 2,
+      vx: 0,
+      lastX: window.innerWidth / 2,
+      lastMoveTime: 0,
+      teaseScore: 0,
+    };
+
+    let isHovered = false;
+    let isDragging = false;
+    let dragMoved = false;
+    let dragStartMouseX = 0;
+    let dragStartMouseY = 0;
+    let dragOffsetX = 0;
+    let dragOffsetY = 0;
+    let dragSamples = []; // smooth velocity estimation on release!
+    let dragChatterShown = false;
+    let singleClickTimer = null;
+
+    function getActiveCard() {
+      if (!appState) return null;
+      return appState.cards.find((c) => c.id === appState.config.activeCardId) || appState.cards[0];
+    }
+
+    function isGameMode() {
+      if (typeof appState?.runtime?.effectiveGameMode === 'boolean') {
+        return appState.runtime.effectiveGameMode;
+      }
+      return Boolean(appState?.config?.pet?.gameMode);
+    }
+
+    function updateVisualDimensions() {
+      if (!appState) return;
+      const form = appState.config.pet?.form || 'chibi';
+      const scale = Math.max(0.6, Math.min(1.5, Number(appState.config.pet?.scale) || 1.0));
+      if (form === 'original') {
+        pet.baseW = 180 * scale;
+        pet.baseH = 280 * scale;
+      } else {
+        pet.baseW = 168 * scale;
+        pet.baseH = 196 * scale;
+      }
+      const card = getActiveCard();
+      if (card && !card.useBuiltinSprites && card.customImageDataUrl) {
+        if (customImgUrl !== card.customImageDataUrl) {
+          customImgUrl = card.customImageDataUrl;
+          customImg = new Image();
+          customImg.src = customImgUrl;
+        }
+      } else {
+        customImg = null;
+        customImgUrl = '';
+      }
+      const mode = appState.config.mode || 'casual';
+      const gaming = isGameMode();
+      const autoName = appState.runtime?.autoGameDetected ? appState.runtime.detectedGameName : '';
+      modePillEl.textContent = gaming
+        ? (autoName ? `🎮 游戏中 · ${autoName.slice(0, 12)}` : '🎮 游戏勿扰')
+        : (mode === 'efficiency' ? '⚡ 效率助手' : '✦ 自由闲聊');
+      modePillEl.classList.toggle('game-mode', gaming);
+      modePillEl.classList.toggle('efficiency', !gaming && mode === 'efficiency');
+
+      if (gaming && !pet.isCommanded && !isDragging && pet.state !== 'airborne') {
+        pet.state = 'idle';
+        pet.vx = 0;
+        pet.stateTimer = 4;
+      }
+    }
+
+    function getCurrentSpriteImage() {
+      if (customImg && customImg.complete && customImg.naturalWidth > 0) return customImg;
+      const form = appState?.config?.pet?.form || 'chibi';
+      if (form === 'original') return images.original;
+
+      if (pet.state === 'study' || pet.state === 'study_focus') return images.work;
+      if (pet.state === 'peek' || pet.state === 'pout_stomp') return images.thinking;
+      if (
+        pet.state === 'music' ||
+        pet.state === 'celebrate' ||
+        pet.state === 'approach' ||
+        pet.state === 'spin_joy' ||
+        pet.state === 'affection_spin' ||
+        pet.state === 'greet_wave' ||
+        pet.state === 'hungry_hop' ||
+        pet.state === 'comfort_hug' ||
+        pet.state === 'dash_run'
+      ) {
+        return images.happy;
+      }
+      if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') return images.idle;
+      if (aiMoodOverride) return images[aiMoodOverride] || images.idle;
+      if (pet.state === 'idle' && appState?.config?.mode === 'efficiency') return images.work;
+      return images.idle;
+    }
+
+    // ---------- Live Broadcast Bubble (Supports streaming typewriter + smart multi-page reading!) ----------
+    let broadcastPages = [];
+    let broadcastPageIdx = 0;
+    let broadcastAutoTimer = null;
+    let isTalking = false;
+
+    function cleanForBroadcast(raw) {
+      return String(raw || '')
+        .replace(/```[\s\S]*?```/g, ' [代码片段] ')
+        .replace(/[#*_`>~]+/g, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    }
+
+    function splitIntoBroadcastPages(text, maxChars = 92) {
+      const cleaned = cleanForBroadcast(text);
+      if (!cleaned) return [];
+      if (cleaned.length <= maxChars) return [cleaned];
+
+      const sentences = cleaned.split(/(?<=[。！？!?.\n])/).map((s) => s.trim()).filter(Boolean);
+      const pages = [];
+      let cur = '';
+      for (const s of sentences) {
+        if ((cur + s).length <= maxChars) {
+          cur += s;
+        } else {
+          if (cur) pages.push(cur);
+          if (s.length > maxChars) {
+            for (let i = 0; i < s.length; i += maxChars) {
+              pages.push(s.slice(i, i + maxChars));
+            }
+            cur = '';
+          } else {
+            cur = s;
+          }
+        }
+      }
+      if (cur) pages.push(cur);
+      return pages;
+    }
+
+    function hideBubble() {
+      bubbleEl.classList.remove('show');
+      clearTimeout(bubbleTimer);
+      clearTimeout(broadcastAutoTimer);
+      broadcastPages = [];
+      isTalking = false;
+    }
+
+    function showBubble(text, ms = 3600) {
+      if (!text) return;
+      clearTimeout(broadcastAutoTimer);
+      broadcastPages = [];
+      isTalking = false;
+      bubbleTextEl.textContent = text;
+      bubbleFooterEl.classList.remove('visible');
+      bubbleEl.classList.add('show');
+      clearTimeout(bubbleTimer);
+      bubbleTimer = setTimeout(() => bubbleEl.classList.remove('show'), ms);
+    }
+
+    function showBroadcastPage(idx) {
+      if (!broadcastPages.length) return;
+      broadcastPageIdx = idx;
+      bubbleTextEl.textContent = broadcastPages[idx];
+      bubbleEl.classList.add('show');
+      clearTimeout(bubbleTimer);
+      clearTimeout(broadcastAutoTimer);
+
+      if (broadcastPages.length > 1) {
+        bubbleFooterEl.classList.add('visible');
+        const hasNext = idx < broadcastPages.length - 1;
+        bubblePagerEl.textContent = hasNext
+          ? `✦ 播报 ${idx + 1}/${broadcastPages.length} · 点气泡下页`
+          : `✦ 播报 ${idx + 1}/${broadcastPages.length} · 播报完毕`;
+        if (hasNext) {
+          broadcastAutoTimer = setTimeout(() => showBroadcastPage(idx + 1), 4800);
+        } else {
+          bubbleTimer = setTimeout(() => hideBubble(), 6500);
+        }
+      } else {
+        bubbleFooterEl.classList.remove('visible');
+        bubbleTimer = setTimeout(() => hideBubble(), 7500);
+      }
+    }
+
+    function handleBroadcastEvent(bc) {
+      if (!bc) return;
+      if (bc.phase === 'thinking') {
+        isTalking = false;
+        showBubble('✦ ' + (bc.text || '正在思考中…'), 15000);
+      } else if (bc.phase === 'streaming') {
+        isTalking = true;
+        const cleaned = cleanForBroadcast(bc.text);
+        if (!cleaned) return;
+        const tail = cleaned.length > 96 ? '…' + cleaned.slice(-94) : cleaned;
+        bubbleTextEl.textContent = tail;
+        bubbleFooterEl.classList.add('visible');
+        bubblePagerEl.textContent = '🎙️ 实时播报中…';
+        bubbleEl.classList.add('show');
+        clearTimeout(bubbleTimer);
+        clearTimeout(broadcastAutoTimer);
+      } else if (bc.phase === 'done') {
+        isTalking = false;
+        broadcastPages = splitIntoBroadcastPages(bc.text, 92);
+        if (broadcastPages.length > 0) {
+          showBroadcastPage(0);
+        }
+      }
+    }
+
+    bubbleCloseEl.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      hideBubble();
+    });
+
+    function getTimeGreeting() {
+      const h = new Date().getHours();
+      if (h < 6) return '夜深啦，怎么还没睡呀？我陪着你 ✦';
+      if (h < 11) return '早安呀～今天也一起元气满满出发吧 ✦';
+      if (h < 14) return '中午啦，记得好好吃饭休息一下哦～';
+      if (h < 18) return '下午好呀，累了可以找我摸鱼闲聊 ♪';
+      if (h < 22) return '晚上好！今天过得怎么样呀？';
+      return '夜猫子时间到～别熬太晚，随时叫我哦 ✦';
+    }
+
+    // Spring impulse helper (for instant organic squash/stretch feel)
+    function impulseSquash(sx, sy, tiltKick = 0) {
+      pet.scaleX = sx;
+      pet.scaleY = sy;
+      pet.tiltV += tiltKick;
+    }
+
+    function getPetBounds() {
+      const w = pet.baseW;
+      const h = pet.baseH;
+      return {
+        x: pet.x - w * 0.44,
+        y: pet.y - h * 0.96,
+        width: w * 0.88,
+        height: h * 0.96,
+      };
+    }
+
+    function hitTest(clientX, clientY) {
+      const b = getPetBounds();
+      if (clientX >= b.x && clientX <= b.x + b.width && clientY >= b.y && clientY <= b.y + b.height) {
+        return true;
+      }
+      if (bubbleEl.classList.contains('show')) {
+        const br = bubbleEl.getBoundingClientRect();
+        if (clientX >= br.left && clientX <= br.right && clientY >= br.top && clientY <= br.bottom) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // ---------- Anthropomorphic Personality Brain ----------
+    function chooseNextBehavior(forcePlayful = false) {
+      const wanderAllowed = appState?.config?.pet?.wander !== false;
+      const groundY = window.innerHeight - 6;
+
+      pet.stateElapsed = 0;
+
+      if (!forcePlayful && (isGameMode() || !wanderAllowed || chatOpen || isAiBusy)) {
+        pet.state = 'idle';
+        pet.isCommanded = false;
+        pet.stateTimer = 3.0;
+        return;
+      }
+
+      // If currently floating high, occasionally glide smoothly down to taskbar
+      if (pet.isFloating && !forcePlayful && Math.random() < 0.38) {
+        pet.isFloating = false;
+        pet.state = 'airborne';
+        pet.vy = -80;
+        showBubble('降落回地面溜达一会～', 2200);
+        return;
+      }
+
+      // If user hasn't interacted for a while, gently stroll closer to cursor or nap
+      const roll = Math.random();
+
+      if (forcePlayful) {
+        const shows = ['hop_prep', 'music', 'study', 'float_magic', 'celebrate', 'peek', 'spin_joy', 'dash_run'];
+        const pick = shows[Math.floor(Math.random() * shows.length)];
+        enterBehavior(pick, true);
+        return;
+      }
+
+      if (pet.boredom > 26 && roll < 0.35) {
+        enterBehavior('sleepy');
+        return;
+      }
+
+      if (roll < 0.34 && !pet.isFloating) {
+        enterBehavior('stroll');
+      } else if (roll < 0.50 && !pet.isFloating) {
+        enterBehavior('hop_prep');
+      } else if (roll < 0.64) {
+        enterBehavior('music');
+      } else if (roll < 0.76) {
+        enterBehavior('peek');
+      } else if (roll < 0.86) {
+        enterBehavior('study');
+      } else if (roll < 0.94) {
+        enterBehavior('float_magic');
+      } else {
+        enterBehavior('sleepy');
+      }
+    }
+
+    function enterBehavior(name, commanded = false) {
+      pet.state = name;
+      pet.stateElapsed = 0;
+      pet.isCommanded = Boolean(commanded);
+      const margin = Math.max(95, pet.baseW * 0.6);
+
+      if (name === 'stroll' || name === 'dash_run') {
+        const dir = pet.x < margin + 120 ? 1 : (pet.x > window.innerWidth - margin - 120 ? -1 : (Math.random() < 0.5 ? -1 : 1));
+        const dist = name === 'dash_run' ? (240 + Math.random() * 260) : (160 + Math.random() * 360);
+        pet.targetX = Math.max(margin, Math.min(window.innerWidth - margin, pet.x + dir * dist));
+        pet.facingTarget = pet.targetX >= pet.x ? 1 : -1;
+        pet.stateTimer = name === 'dash_run' ? 3.2 : 8;
+        if (name === 'dash_run') {
+          impulseSquash(1.12, 0.90, dir * 1.1);
+          emitParticles(pet.x, pet.y - pet.baseH * 0.4, 5, 'star');
+        }
+      } else if (name === 'approach') {
+        const offset = mouse.x > pet.x ? -95 : 95;
+        pet.targetX = Math.max(margin, Math.min(window.innerWidth - margin, mouse.x + offset));
+        pet.facingTarget = mouse.x >= pet.x ? 1 : -1;
+        pet.stateTimer = 5.5;
+        showBubble('在忙什么呀？我过来看看 ✦', 2500);
+      } else if (name === 'hop_prep') {
+        const dir = pet.x < margin + 150 ? 1 : (pet.x > window.innerWidth - margin - 150 ? -1 : (Math.random() < 0.5 ? -1 : 1));
+        pet.facingTarget = dir;
+        pet.stateTimer = 0.24;
+        impulseSquash(1.14, 0.84, 0);
+      } else if (name === 'music') {
+        pet.stateTimer = 4.2 + Math.random() * 1.8;
+        if (!commanded && Math.random() < 0.7) showBubble('哼哼～晃呀晃 ♪', 2600);
+      } else if (name === 'study' || name === 'study_focus') {
+        pet.stateTimer = 4.2 + Math.random() * 1.8;
+        if (name === 'study' && !commanded) showBubble('偷偷翻一下星辰笔记…', 2600);
+        if (name === 'study_focus') {
+          impulseSquash(0.95, 1.06, 0);
+          emitParticles(pet.x, pet.y - pet.baseH * 0.8, 4, 'idea');
+        }
+      } else if (name === 'peek') {
+        pet.stateTimer = 3.2 + Math.random() * 1.5;
+        if (!commanded && Math.random() < 0.65) {
+          const lines = ['左看看，右看看…', '有什么好玩的事吗？', '随时可以找我聊天哦 ✦'];
+          showBubble(lines[Math.floor(Math.random() * lines.length)], 2600);
+        }
+      } else if (name === 'float_magic') {
+        pet.stateTimer = 4.2 + Math.random() * 1.6;
+        if (!commanded) showBubble('星辰浮空～轻飘飘的 ✧', 2500);
+        emitParticles(pet.x, pet.y - pet.baseH * 0.45, 7, 'star');
+      } else if (name === 'sleepy' || name === 'goodnight_nap') {
+        pet.stateTimer = 6.0 + Math.random() * 3.0;
+        pet.boredom = 0;
+        if (name === 'goodnight_nap') emitParticles(pet.x + 16, pet.y - pet.baseH * 0.8, 2, 'sleep');
+      } else if (name === 'spin_joy' || name === 'affection_spin') {
+        pet.stateTimer = 2.8;
+        impulseSquash(0.92, 1.12, 0);
+        emitParticles(pet.x, pet.y - pet.baseH * 0.68, 10, name === 'affection_spin' ? 'heart' : 'star');
+      } else if (name === 'greet_wave' || name === 'hungry_hop') {
+        pet.stateTimer = 2.6;
+        impulseSquash(0.90, 1.14, 0);
+        emitParticles(pet.x, pet.y - pet.baseH * 0.7, 8, name === 'hungry_hop' ? 'heart' : 'star');
+      } else if (name === 'pout_stomp') {
+        pet.stateTimer = 2.4;
+        impulseSquash(1.12, 0.88, 1.5);
+        emitParticles(pet.x, pet.y - pet.baseH * 0.82, 5, 'pout');
+      } else if (name === 'comfort_hug') {
+        pet.stateTimer = 4.0;
+        impulseSquash(1.04, 0.96, 0);
+        emitParticles(pet.x, pet.y - pet.baseH * 0.65, 6, 'heart');
+      } else if (name === 'celebrate') {
+        pet.stateTimer = 2.6;
+        impulseSquash(0.90, 1.14, 0);
+        emitParticles(pet.x, pet.y - pet.baseH * 0.68, 10, 'heart');
+        emitParticles(pet.x, pet.y - pet.baseH * 0.72, 6, 'star');
+      } else {
+        pet.state = 'idle';
+        pet.isCommanded = false;
+        pet.stateTimer = 2.4 + Math.random() * 2.8;
+      }
+    }
+
+    // ---------- Main 60fps Physics + Soft-Body Loop (auto-throttles to low-CPU in Game Mode!) ----------
+    let lastTime = performance.now();
+    let lastRenderTime = 0;
+    let fxCooldown = 0;
+
+    function tick(now) {
+      // In quiet Game Mode standby (user isn't interacting), throttle to ~15fps to save CPU/GPU for games!
+      const quietGameStandby =
+        isGameMode() &&
+        !isHovered &&
+        !isDragging &&
+        !chatOpen &&
+        !isAiBusy &&
+        !isTalking &&
+        !pet.isCommanded &&
+        pet.state === 'idle' &&
+        particles.length === 0;
+
+      if (quietGameStandby && now - lastRenderTime < 66) {
+        requestAnimationFrame(tick);
+        return;
+      }
+      lastRenderTime = now;
+
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      const groundY = window.innerHeight - 6;
+      const margin = Math.max(76, pet.baseW * 0.48);
+      pet.stateElapsed += dt;
+      pet.boredom += dt;
+      fxCooldown -= dt;
+
+      // 1. Update behavior & locomotion
+      if (isDragging) {
+        pet.state = 'dragged';
+        pet.isGrounded = false;
+        pet.isFloating = false;
+      } else if (pet.state === 'airborne') {
+        // True 2D gravity parabola!
+        const gravity = 1650;
+        pet.vy += gravity * dt;
+        pet.x += pet.vx * dt;
+        pet.y += pet.vy * dt;
+        pet.vx *= Math.pow(0.88, dt * 10);
+
+        // Soft bounce off left/right screen walls
+        if (pet.x < margin) {
+          pet.x = margin;
+          pet.vx = Math.abs(pet.vx) * 0.55;
+          pet.facingTarget = 1;
+        } else if (pet.x > window.innerWidth - margin) {
+          pet.x = window.innerWidth - margin;
+          pet.vx = -Math.abs(pet.vx) * 0.55;
+          pet.facingTarget = -1;
+        }
+
+        // Slight ceiling clamp
+        if (pet.y < pet.baseH + 10) {
+          pet.y = pet.baseH + 10;
+          pet.vy = Math.abs(pet.vy) * 0.3;
+        }
+
+        // Air tilt leans naturally along flight arc
+        const targetTilt = Math.max(-0.28, Math.min(0.28, pet.vx * 0.00055));
+        pet.tilt += (targetTilt - pet.tilt) * Math.min(1, dt * 12);
+
+        // Landed on taskbar!
+        if (pet.y >= groundY) {
+          const impactSpeed = Math.abs(pet.vy);
+          pet.y = groundY;
+          pet.vy = 0;
+          pet.vx *= 0.25;
+          pet.isGrounded = true;
+
+          // Organic squash landing proportional to fall velocity
+          const squashAmt = Math.min(0.22, impactSpeed / 2600);
+          impulseSquash(1 + squashAmt * 0.9, 1 - squashAmt, (Math.random() - 0.5) * 0.8);
+          emitParticles(pet.x, groundY - 8, 4, 'star');
+
+          if (impactSpeed > 650) {
+            showBubble('哇啊！轻点甩嘛，星星都在眼前转啦 ✦', 2800);
+          }
+
+          pet.state = 'idle';
+          pet.stateElapsed = 0;
+          pet.stateTimer = 1.8 + Math.random() * 2.0;
+          window.petAPI.savePetPos(pet.x, pet.y);
+        }
+      } else if (pet.state === 'hop_prep') {
+        // Crouch down smoothly, then launch into parabolic jump!
+        if (pet.stateElapsed >= pet.stateTimer) {
+          pet.state = 'airborne';
+          pet.isGrounded = false;
+          pet.vx = pet.facingTarget * (185 + Math.random() * 145);
+          pet.vy = -(480 + Math.random() * 150);
+          impulseSquash(0.88, 1.15, pet.facingTarget * 1.2);
+          emitParticles(pet.x, pet.y - 10, 5, 'star');
+        }
+      } else if (pet.state === 'stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
+        const dx = pet.targetX - pet.x;
+        const absDx = Math.abs(dx);
+        const shouldStop = absDx < 8 || pet.stateElapsed > pet.stateTimer || (!pet.isCommanded && (isHovered || chatOpen || isAiBusy));
+        if (shouldStop) {
+          pet.vx *= 0.6;
+          pet.state = 'idle';
+          pet.isCommanded = false;
+          pet.stateElapsed = 0;
+          pet.stateTimer = 2.0 + Math.random() * 2.6;
+          window.petAPI.savePetPos(pet.x, pet.y);
+        } else {
+          const dir = Math.sign(dx);
+          pet.facingTarget = dir;
+          const topSpeed = pet.state === 'dash_run' ? 215 : (pet.state === 'approach' ? 128 : 92);
+          const desiredSpeed = Math.min(topSpeed, Math.max(42, absDx * 1.6));
+          pet.vx += (dir * desiredSpeed - pet.vx) * Math.min(1, dt * 9);
+          pet.x += pet.vx * dt;
+          pet.y = groundY;
+          pet.isGrounded = true;
+
+          pet.walkPhase += dt * (Math.abs(pet.vx) * 0.098);
+          pet.hairLagV += (-pet.vx * 0.0028 - pet.hairLag * 14) * dt;
+          if (pet.state === 'dash_run' && fxCooldown <= 0) {
+            emitParticles(pet.x - dir * 18, pet.y - 18, 1, 'star');
+            fxCooldown = 0.16;
+          }
+        }
+      } else {
+        // Grounded or floating expressive states
+        pet.vx *= Math.pow(0.2, dt * 10);
+        if (!pet.isFloating) {
+          pet.y += (groundY - pet.y) * Math.min(1, dt * 12);
+          pet.isGrounded = true;
+        } else {
+          pet.y = pet.floatAnchorY + Math.sin(now * 0.0026) * 7;
+        }
+
+        // State-specific ambient particles
+        if (pet.state === 'music' && fxCooldown <= 0) {
+          emitParticles(pet.x, pet.y - pet.baseH * 0.78, 1, 'music');
+          fxCooldown = 0.52;
+        } else if ((pet.state === 'sleepy' || pet.state === 'goodnight_nap') && fxCooldown <= 0) {
+          emitParticles(pet.x + 18, pet.y - pet.baseH * 0.78, 1, 'sleep');
+          fxCooldown = 1.0;
+        } else if (pet.state === 'float_magic' && fxCooldown <= 0) {
+          emitParticles(pet.x, pet.y - pet.baseH * 0.35, 1, 'star');
+          fxCooldown = 0.40;
+        } else if ((pet.state === 'affection_spin' || pet.state === 'comfort_hug') && fxCooldown <= 0) {
+          emitParticles(pet.x, pet.y - pet.baseH * 0.72, 1, 'heart');
+          fxCooldown = 0.42;
+        } else if (pet.state === 'spin_joy' && fxCooldown <= 0) {
+          emitParticles(pet.x, pet.y - pet.baseH * 0.65, 1, 'star');
+          fxCooldown = 0.32;
+        } else if (pet.state === 'pout_stomp' && fxCooldown <= 0) {
+          emitParticles(pet.x + (Math.random() - 0.5) * 20, pet.y - pet.baseH * 0.85, 1, 'pout');
+          fxCooldown = 0.55;
+        } else if (pet.state === 'study_focus' && fxCooldown <= 0) {
+          emitParticles(pet.x, pet.y - pet.baseH * 0.84, 1, 'idea');
+          fxCooldown = 1.1;
+        } else if (pet.state === 'study' && pet.stateElapsed > pet.stateTimer - 0.6 && fxCooldown <= 0) {
+          emitParticles(pet.x, pet.y - pet.baseH * 0.85, 3, 'idea');
+          showBubble('原来如此！记下来了 ✦', 2000);
+          fxCooldown = 5;
+        }
+
+        // Natural cursor curiosity while idle (disabled in quiet Game Mode!)
+        if (pet.state === 'idle' && !chatOpen && !isAiBusy && !isGameMode()) {
+          const distToMouse = Math.hypot(mouse.x - pet.x, mouse.y - (pet.y - pet.baseH * 0.5));
+          if (distToMouse < 340 && now - mouse.lastMoveTime < 1400) {
+            pet.facingTarget = mouse.x >= pet.x ? 1 : -1;
+            // If user playfully waves mouse nearby, Gamini walks over curiously!
+            if (mouse.teaseScore > 55 && distToMouse > 110 && !pet.isFloating && appState?.config?.pet?.wander !== false) {
+              mouse.teaseScore = 0;
+              enterBehavior('approach');
+            }
+          }
+        }
+
+        if (pet.stateElapsed >= pet.stateTimer) {
+          chooseNextBehavior(false);
+        }
+      }
+
+      // 2. Smooth 3D-like turnaround interpolation (or joyful 360 spin!)
+      if (pet.state === 'spin_joy' || pet.state === 'affection_spin') {
+        pet.facingScaleX = Math.cos(pet.stateElapsed * 5.8);
+        if (Math.abs(pet.facingScaleX) < 0.1) pet.facingScaleX = pet.facingScaleX >= 0 ? 0.1 : -0.1;
+      } else {
+        pet.facingScaleX += (pet.facingTarget - pet.facingScaleX) * Math.min(1, dt * 13);
+        if (Math.abs(pet.facingScaleX) < 0.08) {
+          pet.facingScaleX = pet.facingTarget >= 0 ? 0.08 : -0.08;
+        }
+      }
+
+      // 3. Second-order spring physics for organic Squash & Stretch (never stiff!)
+      const kScale = 230;
+      const dScale = 16;
+      let targetSX = 1;
+      let targetSY = 1;
+      if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') {
+        targetSX = 1.05;
+        targetSY = 0.93 + Math.sin(now * 0.0022) * 0.025;
+      } else if (pet.state === 'hop_prep') {
+        targetSX = 1.13;
+        targetSY = 0.85;
+      } else if (pet.state === 'pout_stomp') {
+        targetSX = 1.06;
+        targetSY = 0.94 + Math.abs(Math.sin(now * 0.022)) * 0.06;
+      } else if (isTalking) {
+        targetSY = 1 + Math.sin(now * 0.014) * 0.024;
+        targetSX = 1 - Math.sin(now * 0.014) * 0.014;
+      }
+      pet.scaleVx += ((targetSX - pet.scaleX) * kScale - pet.scaleVx * dScale) * dt;
+      pet.scaleVy += ((targetSY - pet.scaleY) * kScale - pet.scaleVy * dScale) * dt;
+      pet.scaleX += pet.scaleVx * dt;
+      pet.scaleY += pet.scaleVy * dt;
+
+      // 4. Second-order pendulum spring for body tilt & hair overlapping action
+      let targetTilt = 0;
+      if (pet.state === 'stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
+        const lean = pet.state === 'dash_run' ? 0.11 : 0.04;
+        targetTilt = Math.sin(pet.walkPhase) * 0.06 + pet.facingTarget * lean;
+      } else if (pet.state === 'music') {
+        targetTilt = Math.sin(now * 0.0068) * 0.11;
+      } else if (pet.state === 'comfort_hug') {
+        targetTilt = Math.sin(now * 0.0036) * 0.09;
+      } else if (pet.state === 'pout_stomp') {
+        targetTilt = Math.sin(now * 0.024) * 0.14;
+      } else if (pet.state === 'peek') {
+        targetTilt = Math.sin(now * 0.0032) * 0.13;
+      } else if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') {
+        targetTilt = Math.max(0, Math.sin(now * 0.0024)) * 0.11 - 0.03;
+      } else if (pet.state === 'celebrate' || pet.state === 'greet_wave' || pet.state === 'hungry_hop') {
+        targetTilt = Math.sin(now * 0.014) * 0.12;
+      } else if (isTalking) {
+        targetTilt = Math.sin(now * 0.0085) * 0.055;
+      } else if (pet.state === 'idle' && isHovered) {
+        const dxNorm = Math.max(-1, Math.min(1, (mouse.x - pet.x) / 140));
+        targetTilt = dxNorm * 0.085;
+      }
+
+      if (!isDragging && pet.state !== 'airborne') {
+        pet.tiltV += ((targetTilt - pet.tilt) * 140 - pet.tiltV * 13) * dt;
+        pet.tilt += pet.tiltV * dt;
+      }
+
+      // Hair / skirt spring follows body tilt & velocity with graceful delay
+      const hairTarget = -pet.tilt * 0.9 - pet.vx * 0.0006;
+      pet.hairLagV += ((hairTarget - pet.hairLag) * 95 - pet.hairLagV * 8.5) * dt;
+      pet.hairLag += pet.hairLagV * dt;
+
+      // Decay tease score
+      mouse.teaseScore = Math.max(0, mouse.teaseScore - dt * 28);
+
+      // 5. Render Frame
+      renderScene(now, dt, groundY);
+
+      // 6. Sync anchored DOM elements (bubble & hover badge) and report rect to main
+      syncOverlayUI(now);
+
+      requestAnimationFrame(tick);
+    }
+
+    // ---------- Canvas Soft-Body Renderer (Live2D-like 40-strip mesh!) ----------
+    function renderScene(now, dt, groundY) {
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+      const img = getCurrentSpriteImage();
+      const w = pet.baseW;
+      const h = pet.baseH;
+
+      // Compute vertical visual offset (gait hop, magic float, breathe, semantic actions, talking bob)
+      let hopY = 0;
+      if (pet.state === 'stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
+        hopY = -Math.abs(Math.sin(pet.walkPhase)) * (pet.state === 'dash_run' ? 14 : 10);
+      } else if (pet.state === 'music' || pet.state === 'comfort_hug') {
+        hopY = -Math.abs(Math.sin(now * 0.0068)) * (pet.state === 'music' ? 8 : 4);
+      } else if (pet.state === 'float_magic') {
+        hopY = -22 + Math.sin(now * 0.0038) * 9;
+      } else if (pet.state === 'celebrate' || pet.state === 'greet_wave' || pet.state === 'hungry_hop') {
+        hopY = -Math.abs(Math.sin(now * 0.0115)) * 18;
+      } else if (pet.state === 'spin_joy' || pet.state === 'affection_spin') {
+        hopY = -Math.abs(Math.sin(now * 0.009)) * 14;
+      } else if (pet.state === 'pout_stomp') {
+        hopY = -Math.abs(Math.sin(now * 0.022)) * 7;
+      } else if (isTalking) {
+        hopY = -Math.abs(Math.sin(now * 0.011)) * 4.5;
+      } else if (pet.state === 'idle' || pet.state === 'study' || pet.state === 'study_focus' || pet.state === 'peek') {
+        hopY = -Math.sin(now * 0.0026) * 2.8;
+      }
+
+      const drawFeetX = pet.x;
+      const drawFeetY = pet.y + hopY;
+      const heightAboveGround = Math.max(0, groundY - drawFeetY);
+
+      // A. Dynamic soft contact shadow on taskbar (gives instant 3D grounded realism!)
+      const shadowScale = Math.max(0.28, 1 - heightAboveGround / 380);
+      const shadowAlpha = Math.max(0.06, 0.34 * shadowScale);
+      ctx.save();
+      ctx.fillStyle = `rgba(38, 22, 82, ${shadowAlpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(drawFeetX, groundY - 1, w * 0.30 * shadowScale, 6.5 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // B. Magic / Thinking spinning starlight halo behind Gamini
+      if (aiMoodOverride === 'thinking' || pet.state === 'float_magic' || pet.state === 'study_focus' || pet.isFloating) {
+        ctx.save();
+        ctx.translate(drawFeetX, drawFeetY - h * 0.56);
+        ctx.rotate(now * 0.0012);
+        ctx.strokeStyle = 'rgba(167, 139, 250, 0.72)';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([7, 6]);
+        ctx.shadowColor = 'rgba(139, 92, 246, 0.55)';
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.arc(0, 0, w * 0.42, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // C. Draw Gamini with 36-strip soft-body mesh deformation!
+      const quietDim = isGameMode() && !isHovered && !isDragging && !chatOpen && !isAiBusy && !isTalking && !pet.isCommanded;
+      if (img && img.complete && img.naturalWidth > 0) {
+        const aspect = img.naturalWidth / img.naturalHeight;
+        const drawH = h;
+        const drawW = drawH * aspect;
+
+        ctx.save();
+        if (quietDim) ctx.globalAlpha = 0.72;
+        ctx.translate(drawFeetX, drawFeetY);
+        ctx.rotate(pet.tilt);
+        ctx.scale(pet.facingScaleX * pet.scaleX, pet.scaleY);
+
+        // Soft drop shadow glow
+        ctx.shadowColor = isHovered ? 'rgba(139, 92, 246, 0.48)' : 'rgba(38, 22, 82, 0.30)';
+        ctx.shadowBlur = isHovered ? 16 : 10;
+        ctx.shadowOffsetY = 4;
+
+        const strips = 36;
+        const srcStripH = img.naturalHeight / strips;
+        const dstStripH = drawH / strips;
+        const breathePhase = now * 0.003;
+
+        for (let i = 0; i < strips; i++) {
+          const t = i / strips; // 0 = top of cat ears/ahoge, 1 = feet
+          const sy = i * srcStripH;
+          const dy = -drawH + i * dstStripH;
+
+          // Organic localized deformation:
+          // 1. Hair/ahoge & skirt wave with phase lag (Live2D soft-body feel!)
+          const topFlex = Math.pow(1 - t, 1.8);
+          const midWave = Math.sin(breathePhase + t * 3.8) * (1.2 + Math.abs(pet.hairLag) * 6);
+          const inertiaShift = (pet.hairLag * 18) * Math.sin(t * Math.PI);
+          const dragWiggle = isDragging ? Math.sin(now * 0.018 + t * 4.5) * (t * 4.5) : 0;
+
+          // 2. Subtle chest/head breathing expansion (peaks around torso/head, zero at feet)
+          const breatheExpand = 1 + Math.sin(breathePhase) * 0.014 * Math.sin(t * Math.PI);
+          const stripW = drawW * breatheExpand;
+
+          const xOffset = topFlex * (Math.sin(breathePhase * 0.85) * 2.2) + midWave * 0.45 + inertiaShift + dragWiggle;
+
+          // Slight vertical overlap (+0.7px) prevents subpixel hairline seams between strips
+          ctx.drawImage(
+            img,
+            0, sy, img.naturalWidth, srcStripH + 0.5,
+            -stripW / 2 + xOffset, dy, stripW, dstStripH + 0.7
+          );
+        }
+
+        ctx.restore();
+      }
+
+      // D. Ambient floating four-pointed stars orbiting gently (hidden in quiet Game Mode standby)
+      if (!quietDim) {
+        for (const s of ambientStars) {
+          const a = s.angle + now * 0.0007 * s.speed;
+          const sx = drawFeetX + Math.cos(a) * w * s.rx;
+          const sy = drawFeetY - h * 0.56 + Math.sin(a * 1.4) * h * s.ry;
+          const pulse = 0.75 + 0.25 * Math.sin(now * 0.004 + s.angle);
+          drawFourPointStar(sx, sy, s.size * pulse, s.color, 0.82 * pulse);
+        }
+      }
+
+      // E. Update & draw burst/ambient particles (stars, hearts, music notes, zZz)
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life += dt;
+        if (p.life >= p.maxLife) {
+          particles.splice(i, 1);
+          continue;
+        }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 28 * dt;
+        const progress = p.life / p.maxLife;
+        const alpha = progress < 0.2 ? progress / 0.2 : Math.max(0, 1 - (progress - 0.2) / 0.8);
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = `700 ${Math.round(p.size)}px "Segoe UI", sans-serif`;
+        ctx.fillStyle = p.color;
+        ctx.shadowColor = 'rgba(20, 12, 48, 0.5)';
+        ctx.shadowBlur = 6;
+        ctx.fillText(p.char, p.x, p.y);
+        ctx.restore();
+      }
+    }
+
+    function drawFourPointStar(cx, cy, r, color, alpha) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      ctx.quadraticCurveTo(cx, cy, cx + r, cy);
+      ctx.quadraticCurveTo(cx, cy, cx, cy + r);
+      ctx.quadraticCurveTo(cx, cy, cx - r, cy);
+      ctx.quadraticCurveTo(cx, cy, cx, cy - r);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function syncOverlayUI(now) {
+      const bubbleX = Math.max(125, Math.min(window.innerWidth - 125, pet.x));
+      const bubbleY = Math.max(52, pet.y - pet.baseH - 8);
+      bubbleEl.style.left = `${bubbleX}px`;
+      bubbleEl.style.top = `${bubbleY}px`;
+
+      modePillEl.style.left = `${pet.x}px`;
+      modePillEl.style.top = `${Math.min(window.innerHeight - 24, pet.y - 24)}px`;
+      modePillEl.classList.toggle('show', isHovered && !isDragging);
+
+      // Report bounding rect to main process occasionally (for accurate chat window positioning)
+      if (now - lastReportTime > 120) {
+        lastReportTime = now;
+        window.petAPI.reportPetRect(getPetBounds());
+      }
+    }
+
+    // ---------- Pointer Interactions (Click-through + Pick-up Physics + Pat-head) ----------
+    window.addEventListener('mousemove', (e) => {
+      const dxMouse = e.clientX - mouse.lastX;
+      mouse.vx = dxMouse;
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+      mouse.lastX = e.clientX;
+      mouse.lastMoveTime = performance.now();
+
+      // Detect playful mouse waving near Gamini (muted in Game Mode)
+      if (!isGameMode()) {
+        const dist = Math.hypot(e.clientX - pet.x, e.clientY - (pet.y - pet.baseH * 0.5));
+        if (dist < 260 && Math.abs(dxMouse) > 6) {
+          mouse.teaseScore = Math.min(100, mouse.teaseScore + Math.abs(dxMouse) * 0.35);
+        }
+      }
+
+      if (isDragging) {
+        const totalDist = Math.hypot(e.clientX - dragStartMouseX, e.clientY - dragStartMouseY);
+        if (!dragMoved && totalDist > 5) {
+          dragMoved = true;
+          document.body.style.cursor = 'grabbing';
+        }
+        if (dragMoved) {
+          const nextX = Math.max(40, Math.min(window.innerWidth - 40, e.clientX + dragOffsetX));
+          const nextY = Math.max(pet.baseH * 0.7, Math.min(window.innerHeight - 4, e.clientY + dragOffsetY));
+          const stepDx = nextX - pet.x;
+          pet.x = nextX;
+          pet.y = nextY;
+
+          // Record recent samples for smooth throw velocity
+          const tNow = performance.now();
+          dragSamples.push({ x: nextX, y: nextY, t: tNow });
+          while (dragSamples.length > 6 || (dragSamples.length > 1 && tNow - dragSamples[0].t > 90)) {
+            dragSamples.shift();
+          }
+
+          // Pendulum dangling sway physics
+          const targetDragTilt = Math.max(-0.42, Math.min(0.42, -stepDx * 0.025));
+          pet.tilt += (targetDragTilt - pet.tilt) * 0.35;
+          pet.hairLag += (-stepDx * 0.02 - pet.hairLag) * 0.25;
+
+          if (!dragChatterShown && totalDist > 55) {
+            dragChatterShown = true;
+            const lines = ['哇啊～被拎起来啦！', '要带我去桌面哪里玩呀？', '轻点轻点～尾巴在晃啦 ✦'];
+            showBubble(lines[Math.floor(Math.random() * lines.length)], 2200);
+          }
+        }
+        return;
+      }
+
+      const hit = hitTest(e.clientX, e.clientY);
+      if (hit && !isHovered) {
+        isHovered = true;
+        pet.boredom = 0;
+        if (pet.state === 'sleepy') {
+          // Cute startled wake-up!
+          impulseSquash(0.90, 1.14, 0);
+          emitParticles(pet.x, pet.y - pet.baseH * 0.75, 5, 'idea');
+          showBubble('哇！我才没有偷懒打瞌睡呢！', 2600);
+          pet.state = 'idle';
+          pet.stateElapsed = 0;
+          pet.stateTimer = 2.6;
+        }
+      } else if (!hit && isHovered) {
+        isHovered = false;
+      }
+      setMouseIgnore(!hit);
+    });
+
+    window.addEventListener('mousedown', (e) => {
+      if (!hitTest(e.clientX, e.clientY)) return;
+
+      if (e.button === 2) {
+        window.petAPI.openPetMenu();
+        return;
+      }
+      if (e.button !== 0) return;
+
+      // Clicked broadcast bubble -> advance page if multi-page, otherwise open chat
+      if (bubbleEl.contains(e.target)) {
+        if (e.target === bubbleCloseEl) {
+          hideBubble();
+          return;
+        }
+        if (broadcastPages.length > 1 && broadcastPageIdx < broadcastPages.length - 1) {
+          showBroadcastPage(broadcastPageIdx + 1);
+          return;
+        }
+        hideBubble();
+        window.petAPI.reportPetRect(getPetBounds());
+        window.petAPI.showChat();
+        return;
+      }
+
+      isDragging = true;
+      dragMoved = false;
+      dragChatterShown = false;
+      dragStartMouseX = e.clientX;
+      dragStartMouseY = e.clientY;
+      dragOffsetX = pet.x - e.clientX;
+      dragOffsetY = pet.y - e.clientY;
+      dragSamples = [{ x: pet.x, y: pet.y, t: performance.now() }];
+      pet.boredom = 0;
+      setMouseIgnore(false);
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (!isDragging) return;
+      isDragging = false;
+
+      if (dragMoved) {
+        // Compute release velocity for natural toss / gentle float placement
+        let relVx = 0;
+        let relVy = 0;
+        if (dragSamples.length >= 2) {
+          const first = dragSamples[0];
+          const last = dragSamples[dragSamples.length - 1];
+          const span = Math.max(0.016, (last.t - first.t) / 1000);
+          relVx = (last.x - first.x) / span;
+          relVy = (last.y - first.y) / span;
+        }
+        const releaseSpeed = Math.hypot(relVx, relVy);
+        const groundY = window.innerHeight - 6;
+
+        if (releaseSpeed < 160 && groundY - pet.y > 110) {
+          // Placed gently up in the air -> hover with magic starlight halo!
+          pet.isFloating = true;
+          pet.floatAnchorY = pet.y;
+          pet.vx = 0;
+          pet.vy = 0;
+          pet.state = 'idle';
+          pet.stateElapsed = 0;
+          pet.stateTimer = 4.5;
+          impulseSquash(1.06, 0.94, 0);
+          showBubble('我就先浮在这里陪你哦 ✧', 2200);
+          window.petAPI.savePetPos(pet.x, pet.y);
+        } else {
+          // Toss or drop with real gravity arc!
+          pet.isFloating = false;
+          pet.vx = Math.max(-760, Math.min(760, relVx * 0.72));
+          pet.vy = Math.max(-680, Math.min(480, relVy * 0.72));
+          pet.state = 'airborne';
+          pet.isGrounded = false;
+        }
+      } else {
+        // Pure click -> delay 210ms so double-click pat-head won't flicker the chat window
+        impulseSquash(1.10, 0.90, 0);
+        emitParticles(pet.x, pet.y - pet.baseH * 0.65, 6, 'star');
+        clearTimeout(singleClickTimer);
+        singleClickTimer = setTimeout(() => {
+          window.petAPI.reportPetRect(getPetBounds());
+          window.petAPI.toggleChat();
+        }, 210);
+      }
+
+      const stillHit = hitTest(e.clientX, e.clientY);
+      isHovered = stillHit;
+      setMouseIgnore(!stillHit);
+    });
+
+    window.addEventListener('dblclick', (e) => {
+      if (!hitTest(e.clientX, e.clientY)) return;
+      clearTimeout(singleClickTimer);
+      pet.affection++;
+      pet.boredom = 0;
+      enterBehavior('celebrate');
+      const sweetLines = [
+        '诶嘿～摸摸头能量 +1 ✦',
+        '呼噜呼噜…最喜欢被你摸头啦 ♡',
+        '再摸下去呆毛要开心到翘起来啦～',
+        '星光亲密度 UP！随时陪你聊天哦 ★',
+      ];
+      showBubble(sweetLines[pet.affection % sweetLines.length], 3000);
+    });
+
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+    document.addEventListener('mouseleave', () => {
+      if (!isDragging) {
+        isHovered = false;
+        setMouseIgnore(true);
+      }
+    });
+    window.addEventListener('blur', () => {
+      if (!isDragging) {
+        isHovered = false;
+        setMouseIgnore(true);
+      }
+    });
+
+    // ---------- IPC Sync ----------
+    window.petAPI.onStateUpdated((state) => {
+      appState = state;
+      updateVisualDimensions();
+    });
+
+    window.petAPI.onPetStatus((status) => {
+      if (typeof status?.chatOpen === 'boolean') {
+        chatOpen = status.chatOpen;
+        if (chatOpen && !pet.isCommanded) {
+          pet.state = 'idle';
+          pet.stateTimer = 2;
+        }
+      }
+      if (status?.action === 'random-show') {
+        chooseNextBehavior(true);
+        return;
+      }
+      if (status?.action === 'reset-pos') {
+        pet.isFloating = false;
+        pet.x = window.innerWidth - 140;
+        pet.y = window.innerHeight - 6;
+        pet.vx = 0;
+        pet.vy = 0;
+        pet.state = 'idle';
+        impulseSquash(1.1, 0.9, 0);
+        window.petAPI.savePetPos(pet.x, pet.y);
+        return;
+      }
+      if (status?.broadcast) {
+        handleBroadcastEvent(status.broadcast);
+      }
+      if (status?.semanticAction) {
+        enterBehavior(status.semanticAction, true);
+      }
+      if (status?.state) {
+        isAiBusy = status.state === 'thinking';
+        clearTimeout(aiMoodTimer);
+        if (status.state === 'idle') {
+          aiMoodOverride = null;
+          isTalking = false;
+        } else {
+          aiMoodOverride = status.state;
+          if (status.state === 'happy') {
+            impulseSquash(0.92, 1.12, 0);
+            emitParticles(pet.x, pet.y - pet.baseH * 0.7, 7, 'star');
+            aiMoodTimer = setTimeout(() => {
+              if (!isAiBusy) aiMoodOverride = null;
+            }, 4600);
+          } else if (status.state === 'work') {
+            aiMoodTimer = setTimeout(() => {
+              if (!isAiBusy) aiMoodOverride = null;
+            }, 4000);
+          }
+        }
+      }
+      if (status?.bubble) {
+        showBubble(status.bubble, 5600);
+      }
+    });
+
+    // Initialize
+    window.petAPI.getState().then(async (state) => {
+      appState = state;
+      updateVisualDimensions();
+      chatOpen = await window.petAPI.isChatOpen();
+
+      // Restore saved position cleanly inside viewport
+      const savedX = state.config.pet?.x;
+      const savedY = state.config.pet?.y;
+      if (typeof savedX === 'number' && savedX > 50 && savedX < window.innerWidth - 50) {
+        pet.x = savedX;
+      } else {
+        pet.x = window.innerWidth - 140;
+      }
+      const groundY = window.innerHeight - 6;
+      if (typeof savedY === 'number' && savedY > pet.baseH && savedY < groundY - 90) {
+        pet.y = savedY;
+        pet.floatAnchorY = savedY;
+        pet.isFloating = true;
+      } else {
+        pet.y = groundY;
+      }
+
+      window.petAPI.reportPetRect(getPetBounds());
+      if (!isGameMode()) {
+        setTimeout(() => showBubble(getTimeGreeting(), 4600), 700);
+      }
+      requestAnimationFrame(tick);
+    });
+  </script>
+</body>
+</html>
