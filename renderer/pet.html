@@ -182,20 +182,24 @@
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
 
-    // Preload base sprites + articulated rig layers (body + independent left/right legs!)
+    // Preload base sprites + articulated rig layers (front views + strict 90-degree side profiles!)
     const SPRITE_KEYS = {
       original: 'original',
+      original_side: 'original_side',
       idle: 'chibi_idle',
       happy: 'chibi_happy',
       thinking: 'chibi_think',
       work: 'chibi_work',
+      chibi_side: 'chibi_side',
     };
     const RIG_META = {
-      chibi_idle:  { hipYRatio: 0.787, kneeYRatio: 0.874, hipLXRatio: 0.383, hipRXRatio: 0.525 },
-      chibi_happy: { hipYRatio: 0.821, kneeYRatio: 0.888, hipLXRatio: 0.422, hipRXRatio: 0.543 },
-      chibi_think: { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.383, hipRXRatio: 0.518 },
-      chibi_work:  { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.368, hipRXRatio: 0.514 },
-      original:    { hipYRatio: 0.604, kneeYRatio: 0.754, hipLXRatio: 0.416, hipRXRatio: 0.490 },
+      chibi_idle:    { hipYRatio: 0.787, kneeYRatio: 0.874, hipLXRatio: 0.383, hipRXRatio: 0.525, isSide: false },
+      chibi_happy:   { hipYRatio: 0.821, kneeYRatio: 0.888, hipLXRatio: 0.422, hipRXRatio: 0.543, isSide: false },
+      chibi_think:   { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.383, hipRXRatio: 0.518, isSide: false },
+      chibi_work:    { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.368, hipRXRatio: 0.514, isSide: false },
+      chibi_side:    { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.539, hipRXRatio: 0.669, isSide: true, restL: -0.20, restR: 0.20 },
+      original:      { hipYRatio: 0.604, kneeYRatio: 0.754, hipLXRatio: 0.416, hipRXRatio: 0.490, isSide: false },
+      original_side: { hipYRatio: 0.594, kneeYRatio: 0.745, hipLXRatio: 0.529, hipRXRatio: 0.659, isSide: true, restL: -0.22, restR: 0.22 },
     };
 
     const images = {};
@@ -399,22 +403,35 @@
       }
     }
 
+    function isSideProfileMotion() {
+      return (
+        pet.state === 'stroll' ||
+        pet.state === 'approach' ||
+        pet.state === 'dash_run' ||
+        (pet.state === 'airborne' && Math.abs(pet.vx) > 55)
+      );
+    }
+
     function getCurrentSpriteKey() {
       const form = appState?.config?.pet?.form || 'chibi';
-      if (form === 'original') return 'original';
+      const walkingSide = isSideProfileMotion();
+      if (form === 'original') {
+        return walkingSide ? 'original_side' : 'original';
+      }
+      if (walkingSide) {
+        return 'chibi_side';
+      }
 
       if (pet.state === 'study' || pet.state === 'study_focus') return 'work';
       if (pet.state === 'peek' || pet.state === 'pout_stomp') return 'thinking';
       if (
         pet.state === 'music' ||
         pet.state === 'celebrate' ||
-        pet.state === 'approach' ||
         pet.state === 'spin_joy' ||
         pet.state === 'affection_spin' ||
         pet.state === 'greet_wave' ||
         pet.state === 'hungry_hop' ||
-        pet.state === 'comfort_hug' ||
-        pet.state === 'dash_run'
+        pet.state === 'comfort_hug'
       ) {
         return 'happy';
       }
@@ -822,6 +839,7 @@
           }
 
           pet.state = 'idle';
+          pet.facingTarget = 1;
           pet.stateElapsed = 0;
           pet.stateTimer = 1.8 + Math.random() * 2.0;
           window.petAPI.savePetPos(pet.x, pet.y);
@@ -843,6 +861,7 @@
         if (shouldStop) {
           pet.vx *= 0.6;
           pet.state = 'idle';
+          pet.facingTarget = 1; // Face user cleanly with true heterochromia orientation when stopping!
           pet.isCommanded = false;
           pet.stateElapsed = 0;
           pet.stateTimer = 2.0 + Math.random() * 2.6;
@@ -1027,37 +1046,39 @@
         tSyL = 1 - Math.max(0, sL) * 0.06;
         tSyR = 1 - Math.max(0, sR) * 0.06;
       } else if (pet.state === 'stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
-        // Grounded front-view bipedal walk cycle (Blue Archive / Live2D Chibi style):
-        // Supporting foot stays firmly planted on ground; swinging foot lifts + foreshortens + steps smoothly!
+        // TRUE 90-DEGREE SIDE-PROFILE BIPEDAL STRIDE!
+        // In side-facing-right coords: negative hip angle = step forward (+X), positive = push back (-X),
+        // positive knee angle = natural backward calf fold (-X)!
+        // Rest offsets cancel the static open-stride pose so both legs smoothly cross & alternate!
+        const rigNow = getCurrentRig();
+        const restL = rigNow?.meta?.restL || 0;
+        const restR = rigNow?.meta?.restR || 0;
         const isDash = pet.state === 'dash_run';
-        const stride = (isDash ? 0.23 : 0.15) * amp;
-        const kneeMax = (isDash ? 0.18 : 0.10) * amp;
+        const stride = (isDash ? 0.44 : 0.30) * (isTall ? 0.90 : 1.0);
+        const kneeMax = (isDash ? 0.48 : 0.30) * (isTall ? 0.92 : 1.0);
         const liftMax = (isDash ? 9.5 : 5.5) * (isTall ? 1.25 : 1.0);
-        const shiftMax = (isDash ? 4.5 : 2.6) * amp;
 
         const ph = pet.walkPhase;
-        const swingL = Math.sin(ph);
-        const swingR = Math.sin(ph + Math.PI);
-        // Smooth raised-foot window (0 while planted on ground, peaks mid-swing)
-        const liftL = Math.pow(Math.max(0, Math.cos(ph - 0.35)), 1.4);
-        const liftR = Math.pow(Math.max(0, Math.cos(ph + Math.PI - 0.35)), 1.4);
+        const swingL = Math.sin(ph);             // +1 => legL forward, -1 => legL pushed back
+        const swingR = Math.sin(ph + Math.PI);   // exact 180-deg opposite phase
+        // Foot lifts & knee bends naturally backward ONLY during its forward swing phase (cos > 0)
+        const swingLiftL = Math.pow(Math.max(0, Math.cos(ph)), 1.3);
+        const swingLiftR = Math.pow(Math.max(0, Math.cos(ph + Math.PI)), 1.3);
 
-        tHipL = -swingL * stride;
-        tHipR = -swingR * stride;
-        // Subtle backward calf trail during lift (consistent with facing direction)
-        tKneeL = liftL * kneeMax;
-        tKneeR = liftR * kneeMax;
-        tLiftL = liftL * liftMax;
-        tLiftR = liftR * liftMax;
-        tShiftL = swingL * shiftMax;
-        tShiftR = swingR * shiftMax;
-        // Natural front-view foreshortening: lifted leg shortens slightly for 3D depth illusion
-        tSyL = 1 - liftL * 0.075;
-        tSyR = 1 - liftR * 0.075;
+        tHipL = restL - swingL * stride;
+        tHipR = restR - swingR * stride;
+        tKneeL = swingLiftL * kneeMax;
+        tKneeR = swingLiftR * kneeMax;
+        tLiftL = swingLiftL * liftMax;
+        tLiftR = swingLiftR * liftMax;
+        tShiftL = swingL * (isDash ? 5.5 : 3.5);
+        tShiftR = swingR * (isDash ? 5.5 : 3.5);
+        tSyL = 1;
+        tSyR = 1;
 
-        // Upper body syncs with grounded weight transfer: subtle vertical bob + shift onto planted foot!
-        tTorsoBob = -Math.abs(Math.sin(ph)) * (isDash ? 4.2 : 2.6);
-        tTorsoShift = -swingL * (isDash ? 2.6 : 1.8);
+        // Realistic vertical bob: peaks when passing vertical mid-stance, dips softly on heel strike
+        tTorsoBob = -Math.abs(Math.cos(ph)) * (isDash ? 4.8 : 2.8);
+        tTorsoShift = 0;
       } else if (pet.state === 'hop_prep') {
         // Symmetrical crouch before jump: knees open slightly outward & compress
         tHipL = 0.09 * amp;
@@ -1068,16 +1089,27 @@
         tSyR = 0.90;
         tTorsoBob = 4.5;
       } else if (pet.state === 'airborne') {
-        // Clean mid-air tuck: slight natural stride & gentle knee tuck
+        const rigNow = getCurrentRig();
+        const isSide = Boolean(rigNow?.meta?.isSide);
         const rising = pet.vy < 0 ? 1 : -0.35;
-        tHipL = -0.17 * rising * amp;
-        tHipR = 0.19 * rising * amp;
-        tKneeL = 0.16 * amp;
-        tKneeR = 0.10 * amp;
-        tLiftL = 4;
-        tLiftR = 1.5;
-        tSyL = 0.94;
-        tSyR = 0.96;
+        if (isSide) {
+          // True 90-degree side-profile mid-air leap!
+          tHipL = (rigNow.meta.restL || 0) + 0.24 * rising;
+          tHipR = (rigNow.meta.restR || 0) - 0.26 * rising;
+          tKneeL = 0.36;
+          tKneeR = 0.26;
+          tLiftL = 3;
+          tLiftR = 6;
+        } else {
+          tHipL = -0.17 * rising * amp;
+          tHipR = 0.19 * rising * amp;
+          tKneeL = 0.16 * amp;
+          tKneeR = 0.10 * amp;
+          tLiftL = 4;
+          tLiftR = 1.5;
+          tSyL = 0.94;
+          tSyR = 0.96;
+        }
       } else if (pet.state === 'pout_stomp') {
         // Cute alternating foot-stomping with grounded weight shift
         const st = now * 0.017;
@@ -1264,8 +1296,11 @@
         ctx.shadowBlur = isHovered ? 16 : 10;
         ctx.shadowOffsetY = 4;
 
-        // 1) Draw back leg first, then front leg (depth-sorted by stride!)
-        if (legs.L.hip <= legs.R.hip) {
+        // 1) Draw back leg first, then front leg (in side profile, legL is the far/back leg!)
+        if (rig.meta.isSide) {
+          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L);
+          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R);
+        } else if (legs.L.hip <= legs.R.hip) {
           drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R);
           drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L);
         } else {

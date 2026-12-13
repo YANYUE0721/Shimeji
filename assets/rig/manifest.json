@@ -31,6 +31,22 @@
     "hipLXRatio": 0.36773409427182413,
     "hipRXRatio": 0.513778170325412
   },
+  "chibi_side": {
+    "width": 408,
+    "height": 676,
+    "hipYRatio": 0.7943786982248521,
+    "kneeYRatio": 0.8772189349112426,
+    "hipLXRatio": 0.538768713898385,
+    "hipRXRatio": 0.6688664596273292
+  },
+  "original_side": {
+    "width": 494,
+    "height": 796,
+    "hipYRatio": 0.5942211055276382,
+    "kneeYRatio": 0.7449748743718593,
+    "hipLXRatio": 0.5285740716555657,
+    "hipRXRatio": 0.6594699992434836
+  },
   "original": {
     "width": 489,
     "height": 796,

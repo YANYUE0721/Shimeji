@@ -52,6 +52,27 @@ const SPECS = {
     upperRBox: [206, 266],
     splitLine: null,
   },
+  chibi_side: {
+    hipY: 0.795,
+    kneeY: 0.878,
+    legLBox: [152, 246], // rear leg (excludes cat tail [40..72] & rear ribbon [101..134])
+    legRBox: [248, 333], // front leg (excludes tiny front ribbon pendant at x=335..347!)
+    upperLBox: [176, 245],
+    upperRBox: [248, 308],
+    splitLine: null,
+  },
+  original_side: {
+    hipY: 0.595,
+    kneeY: 0.745,
+    legLBox: [108, 278], // rear leg including back shoe bow
+    legRBox: [280, 476], // front leg
+    upperLBox: [195, 276],
+    upperRBox: [298, 382],
+    splitLine: (y, h) => {
+      const t = Math.max(0, Math.min(1, (y / h - 0.595) / 0.35));
+      return Math.round(282 + t * 20);
+    },
+  },
   original: {
     hipY: 0.605,
     kneeY: 0.755,
@@ -234,7 +255,12 @@ async function main() {
   }
   fs.writeFileSync(path.join(RIG_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf-8');
 
-  for (const [label, key, rh] of [['idle', 'chibi_idle', 340], ['original', 'original', 380]]) {
+  for (const [label, key, rh] of [
+    ['idle', 'chibi_idle', 340],
+    ['original', 'original', 380],
+    ['chibi_side', 'chibi_side', 340],
+    ['original_side', 'original_side', 380],
+  ]) {
     const b = await sharp(path.join(RIG_DIR, `${key}_body.png`)).resize({ height: rh }).toBuffer();
     const l = await sharp(path.join(RIG_DIR, `${key}_legL.png`)).resize({ height: rh }).toBuffer();
     const r = await sharp(path.join(RIG_DIR, `${key}_legR.png`)).resize({ height: rh }).toBuffer();
