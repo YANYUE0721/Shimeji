@@ -112,7 +112,7 @@ const DEFAULT_CONFIG = {
     chatSizeMode: 'normal', // 'mini' | 'normal' | 'expanded'
     x: null,
     y: null,
-    theme: 'dark', // 'dark' | 'light'
+    theme: 'light', // 'light' (纯白) | 'dark' (纯黑)
     expandedChat: false,
   },
 };
@@ -526,6 +526,14 @@ function updateTrayMenu() {
       label: `模式：${stateConfig.mode === 'casual' ? '自由闲聊（切效率助手）' : '效率助手（切自由闲聊）'}`,
       click: () => {
         stateConfig.mode = stateConfig.mode === 'casual' ? 'efficiency' : 'casual';
+        writeJson(FILES.config, stateConfig);
+        broadcastState();
+      },
+    },
+    {
+      label: stateConfig.pet.theme === 'dark' ? '对话框主题：🌙 纯黑（切纯白）' : '对话框主题：☀️ 纯白（切纯黑）',
+      click: () => {
+        stateConfig.pet.theme = stateConfig.pet.theme === 'dark' ? 'light' : 'dark';
         writeJson(FILES.config, stateConfig);
         broadcastState();
       },
@@ -1013,6 +1021,14 @@ ipcMain.on('pet:context-menu', () => {
       label: stateConfig.mode === 'casual' ? '切换为：效率助手模式' : '切换为：自由闲聊模式',
       click: () => {
         stateConfig.mode = stateConfig.mode === 'casual' ? 'efficiency' : 'casual';
+        writeJson(FILES.config, stateConfig);
+        broadcastState();
+      },
+    },
+    {
+      label: stateConfig.pet.theme === 'dark' ? '对话框主题：🌙 纯黑（切纯白）' : '对话框主题：☀️ 纯白（切纯黑）',
+      click: () => {
+        stateConfig.pet.theme = stateConfig.pet.theme === 'dark' ? 'light' : 'dark';
         writeJson(FILES.config, stateConfig);
         broadcastState();
       },

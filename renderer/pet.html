@@ -29,42 +29,52 @@
       pointer-events: none;
     }
 
-    /* Multi-line live speech broadcast bubble anchored above Gamini */
+    /* Crisp solid speech broadcast bubble anchored above Gamini (Default: pure white, toggleable to pure black) */
     #bubble {
       position: fixed;
       left: 0;
       top: 0;
       transform: translate(-50%, -100%) scale(0.92);
-      min-width: 110px;
-      max-width: 286px;
-      padding: 9px 13px;
-      border-radius: 16px;
-      background: rgba(20, 16, 46, 0.94);
-      border: 1px solid rgba(167, 139, 250, 0.62);
-      color: #f4f1ff;
+      min-width: 96px;
+      max-width: 280px;
+      padding: 9px 14px;
+      border-radius: 14px;
+      background: #ffffff;
+      border: 1.5px solid #e4e4ec;
+      color: #18181b;
       font-size: 12.5px;
-      line-height: 1.52;
-      box-shadow: 0 12px 30px rgba(14, 10, 42, 0.52), 0 0 16px rgba(139, 92, 246, 0.32);
-      backdrop-filter: blur(14px);
+      line-height: 1.5;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
       z-index: 30;
-      white-space: pre-wrap;
-      word-break: break-word;
     }
 
     #bubble::after {
       content: '';
       position: absolute;
       left: 50%;
-      bottom: -5px;
+      bottom: -6px;
       width: 10px;
       height: 10px;
-      background: rgba(20, 16, 46, 0.94);
-      border-right: 1px solid rgba(167, 139, 250, 0.62);
-      border-bottom: 1px solid rgba(167, 139, 250, 0.62);
+      background: #ffffff;
+      border-right: 1.5px solid #e4e4ec;
+      border-bottom: 1.5px solid #e4e4ec;
       transform: translateX(-50%) rotate(45deg);
+    }
+
+    #bubble.theme-dark {
+      background: #141418;
+      border-color: #2f2f38;
+      color: #f5f5f7;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+    }
+
+    #bubble.theme-dark::after {
+      background: #141418;
+      border-right-color: #2f2f38;
+      border-bottom-color: #2f2f38;
     }
 
     #bubble.show {
@@ -77,6 +87,8 @@
     .bubble-text {
       max-height: 112px;
       overflow: hidden;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
 
     .bubble-footer {
@@ -86,9 +98,14 @@
       gap: 8px;
       margin-top: 6px;
       padding-top: 5px;
-      border-top: 1px dashed rgba(167, 139, 250, 0.28);
+      border-top: 1px solid #ececf2;
       font-size: 10.5px;
-      color: #b7aed8;
+      color: #71717a;
+    }
+
+    #bubble.theme-dark .bubble-footer {
+      border-top-color: #2a2a33;
+      color: #a1a1aa;
     }
 
     .bubble-footer.visible {
@@ -98,14 +115,22 @@
     .bubble-close {
       border: none;
       background: transparent;
-      color: #c4b5fd;
+      color: #71717a;
       cursor: pointer;
       font-size: 11px;
       padding: 0 3px;
     }
 
     .bubble-close:hover {
-      color: #fff;
+      color: #18181b;
+    }
+
+    #bubble.theme-dark .bubble-close {
+      color: #a1a1aa;
+    }
+
+    #bubble.theme-dark .bubble-close:hover {
+      color: #ffffff;
     }
 
     #modePill {
@@ -389,6 +414,8 @@
       }
       const mode = appState.config.mode || 'casual';
       const gaming = isGameMode();
+      const isDark = appState.config.pet?.theme === 'dark';
+      bubbleEl.classList.toggle('theme-dark', isDark);
       const autoName = appState.runtime?.autoGameDetected ? appState.runtime.detectedGameName : '';
       modePillEl.textContent = gaming
         ? (autoName ? `🎮 游戏中 · ${autoName.slice(0, 12)}` : '🎮 游戏勿扰')

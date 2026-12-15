@@ -1,35 +1,41 @@
 :root {
-  --bg-glass: rgba(18, 16, 40, 0.92);
-  --bg-surface: rgba(31, 27, 64, 0.72);
-  --bg-surface-hover: rgba(46, 40, 92, 0.85);
-  --bg-input: rgba(13, 11, 31, 0.86);
-  --border: rgba(167, 139, 250, 0.26);
-  --border-strong: rgba(167, 139, 250, 0.5);
-  --text: #f3f0ff;
-  --text-muted: #a69ec9;
+  /* Default: crisp pure white theme (zero haziness) */
+  --bg-glass: #ffffff;
+  --bg-surface: #f5f5f8;
+  --bg-surface-hover: #ebebef;
+  --bg-input: #ffffff;
+  --border: #e4e4ec;
+  --border-strong: #d4d4de;
+  --text: #18181b;
+  --text-muted: #686875;
+  --accent-purple: #7c3aed;
+  --accent-pink: #ec4899;
+  --accent-gold: #d97706;
+  --accent-cyan: #0284c7;
+  --user-bubble: linear-gradient(135deg, #7c3aed, #db2777);
+  --ai-bubble: #f4f4f8;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+  --code-bg: #18181f;
+}
+
+body.theme-dark {
+  /* Pure black crisp theme (zero haziness) */
+  --bg-glass: #141418;
+  --bg-surface: #1d1d24;
+  --bg-surface-hover: #272731;
+  --bg-input: #101014;
+  --border: #2c2c36;
+  --border-strong: #3c3c4a;
+  --text: #f5f5f7;
+  --text-muted: #9b9baa;
   --accent-purple: #a78bfa;
   --accent-pink: #f472b6;
   --accent-gold: #fbbf24;
   --accent-cyan: #38bdf8;
-  --user-bubble: linear-gradient(135deg, rgba(139, 92, 246, 0.86), rgba(217, 70, 239, 0.78));
-  --ai-bubble: rgba(33, 29, 68, 0.88);
-  --shadow: 0 18px 46px rgba(8, 6, 24, 0.62);
-  --code-bg: rgba(10, 9, 24, 0.92);
-}
-
-body.theme-light {
-  --bg-glass: rgba(248, 246, 255, 0.95);
-  --bg-surface: rgba(237, 233, 254, 0.75);
-  --bg-surface-hover: rgba(226, 219, 254, 0.95);
-  --bg-input: rgba(255, 255, 255, 0.94);
-  --border: rgba(139, 92, 246, 0.22);
-  --border-strong: rgba(139, 92, 246, 0.45);
-  --text: #221c3d;
-  --text-muted: #6c6391;
-  --user-bubble: linear-gradient(135deg, #7c3aed, #db2777);
-  --ai-bubble: rgba(255, 255, 255, 0.94);
-  --shadow: 0 16px 40px rgba(76, 56, 140, 0.18);
-  --code-bg: #1e1b38;
+  --user-bubble: linear-gradient(135deg, #8b5cf6, #ec4899);
+  --ai-bubble: #1e1e26;
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  --code-bg: #0c0c10;
 }
 
 * {
@@ -55,9 +61,8 @@ html, body {
   flex-direction: column;
   background: var(--bg-glass);
   border: 1px solid var(--border-strong);
-  border-radius: 18px;
+  border-radius: 16px;
   box-shadow: var(--shadow);
-  backdrop-filter: blur(18px);
   overflow: hidden;
   position: relative;
 }
@@ -70,7 +75,7 @@ html, body {
   gap: 8px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
-  background: linear-gradient(90deg, rgba(139, 92, 246, 0.14), rgba(244, 114, 182, 0.08));
+  background: var(--bg-surface);
   -webkit-app-region: drag;
   flex-shrink: 0;
 }

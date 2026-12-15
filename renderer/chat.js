@@ -188,7 +188,7 @@ function renderHeaderAndTheme() {
   if (!cfg) return;
   const card = getActiveCard();
 
-  document.body.classList.toggle('theme-light', cfg.pet?.theme === 'light');
+  document.body.classList.toggle('theme-dark', cfg.pet?.theme === 'dark');
 
   headerName.textContent = card?.name || 'Gamini';
   headerSub.textContent =
