@@ -698,7 +698,7 @@ function updateTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: `形态：${stateConfig.pet.form === 'chibi' ? 'Q版萌宠（点击切原画）' : '原画立绘（点击切Q版）'}`,
+      label: `形态：${stateConfig.pet.form === 'chibi' ? 'Q版萌宠（切原画伴侣）' : '原画伴侣（切Q版萌宠）'}`,
       click: () => {
         stateConfig.pet.form = stateConfig.pet.form === 'chibi' ? 'original' : 'chibi';
         applyPetSize();
@@ -1213,7 +1213,7 @@ ipcMain.on('pet:context-menu', () => {
     },
     { type: 'separator' },
     {
-      label: stateConfig.pet.form === 'chibi' ? '切换为：原画立绘形态' : '切换为：Q版差分形态',
+      label: stateConfig.pet.form === 'chibi' ? '切换为：原画桌面伴侣（坐姿多姿态）' : '切换为：Q版萌宠立绘',
       click: () => {
         stateConfig.pet.form = stateConfig.pet.form === 'chibi' ? 'original' : 'chibi';
         applyPetSize();

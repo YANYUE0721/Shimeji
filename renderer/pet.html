@@ -207,9 +207,13 @@
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
 
-    // Preload base sprites + articulated rig layers (front views + strict 90-degree side profiles!)
+    // Preload base sprites + articulated rig layers (Chibi classic sprites + Original Desktop-Mate Multi-Pose Companion!)
     const SPRITE_KEYS = {
-      original: 'original',
+      original: 'orig_sit',
+      original_happy: 'orig_happy',
+      original_think: 'orig_think',
+      original_drag: 'orig_drag',
+      original_sleep: 'orig_sleep',
       original_side: 'original_side',
       idle: 'chibi_idle',
       happy: 'chibi_happy',
@@ -223,7 +227,10 @@
       chibi_think:   { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.383, hipRXRatio: 0.518, isSide: false },
       chibi_work:    { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.368, hipRXRatio: 0.514, isSide: false },
       chibi_side:    { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.539, hipRXRatio: 0.669, isSide: true, restL: -0.20, restR: 0.20 },
-      original:      { hipYRatio: 0.604, kneeYRatio: 0.754, hipLXRatio: 0.416, hipRXRatio: 0.490, isSide: false },
+      orig_sit:      { hipYRatio: 0.641, kneeYRatio: 0.641, hipLXRatio: 0.386, hipRXRatio: 0.517, isSide: false, isSeated: true },
+      orig_happy:    { hipYRatio: 0.641, kneeYRatio: 0.641, hipLXRatio: 0.426, hipRXRatio: 0.572, isSide: false, isSeated: true },
+      orig_think:    { hipYRatio: 0.641, kneeYRatio: 0.641, hipLXRatio: 0.264, hipRXRatio: 0.417, isSide: false, isSeated: true },
+      orig_drag:     { hipYRatio: 0.596, kneeYRatio: 0.741, hipLXRatio: 0.436, hipRXRatio: 0.551, isSide: false, isSeated: false },
       original_side: { hipYRatio: 0.594, kneeYRatio: 0.745, hipLXRatio: 0.529, hipRXRatio: 0.659, isSide: true, restL: -0.22, restR: 0.22 },
     };
 
@@ -237,13 +244,15 @@
       fullImg.src = `../assets/${fileKey}.png`;
       images[k] = fullImg;
 
-      const body = new Image();
-      body.src = `../assets/rig/${fileKey}_body.png`;
-      const legL = new Image();
-      legL.src = `../assets/rig/${fileKey}_legL.png`;
-      const legR = new Image();
-      legR.src = `../assets/rig/${fileKey}_legR.png`;
-      rigSprites[k] = { body, legL, legR, meta: RIG_META[fileKey] };
+      if (RIG_META[fileKey]) {
+        const body = new Image();
+        body.src = `../assets/rig/${fileKey}_body.png`;
+        const legL = new Image();
+        legL.src = `../assets/rig/${fileKey}_legL.png`;
+        const legR = new Image();
+        legR.src = `../assets/rig/${fileKey}_legR.png`;
+        rigSprites[k] = { body, legL, legR, meta: RIG_META[fileKey] };
+      }
     }
 
     // Dual-leg independent kinematic joint states (with foreshortening scaleY for natural front-view gait!)
@@ -397,8 +406,8 @@
       const form = appState.config.pet?.form || 'chibi';
       const scale = Math.max(0.6, Math.min(1.5, Number(appState.config.pet?.scale) || 1.0));
       if (form === 'original') {
-        pet.baseW = 180 * scale;
-        pet.baseH = 280 * scale;
+        pet.baseW = 196 * scale;
+        pet.baseH = 276 * scale;
       } else {
         pet.baseW = 168 * scale;
         pet.baseH = 196 * scale;
@@ -486,7 +495,36 @@
       const form = appState?.config?.pet?.form || 'chibi';
       const walkingSide = isSideProfileMotion();
       if (form === 'original') {
-        return walkingSide ? 'original_side' : 'original';
+        if (isDragging) return 'original_drag';
+        if (walkingSide) return 'original_side';
+        if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') return 'original_sleep';
+        if (
+          pet.state === 'study' ||
+          pet.state === 'study_focus' ||
+          pet.state === 'peek' ||
+          pet.state === 'pout_stomp' ||
+          aiMoodOverride === 'thinking' ||
+          aiMoodOverride === 'work'
+        ) {
+          return 'original_think';
+        }
+        if (
+          pet.state === 'music' ||
+          pet.state === 'celebrate' ||
+          pet.state === 'spin_joy' ||
+          pet.state === 'affection_spin' ||
+          pet.state === 'greet_wave' ||
+          pet.state === 'hungry_hop' ||
+          pet.state === 'comfort_hug' ||
+          aiMoodOverride === 'happy' ||
+          isTalking
+        ) {
+          return 'original_happy';
+        }
+        if (pet.state === 'idle' && appState?.config?.mode === 'efficiency' && !isGameMode()) {
+          return 'original_think';
+        }
+        return 'original'; // Desktop-Mate seated idle pose with swinging legs!
       }
       if (walkingSide) {
         return 'chibi_side';
@@ -520,7 +558,7 @@
     function getCurrentRig() {
       if (customImg && customImg.complete && customImg.naturalWidth > 0) return null;
       const key = getCurrentSpriteKey();
-      const rig = rigSprites[key] || rigSprites.idle;
+      const rig = rigSprites[key] || null;
       if (
         rig &&
         rig.body.complete && rig.body.naturalWidth > 0 &&
@@ -666,6 +704,17 @@
     }
 
     function getPetBounds() {
+      const key = getCurrentSpriteKey();
+      if (key === 'original_sleep') {
+        const sleepH = pet.baseH * 0.56;
+        const sleepW = sleepH * 1.9;
+        return {
+          x: pet.x - sleepW * 0.46,
+          y: pet.y - sleepH * 0.96,
+          width: sleepW * 0.92,
+          height: sleepH * 0.96,
+        };
+      }
       const w = pet.baseW;
       const h = pet.baseH;
       return {
@@ -738,15 +787,38 @@
       // If user hasn't interacted for a while, gently stroll closer to cursor or nap
       const roll = Math.random();
 
+      // Original Companion 2.0: Desktop-Mate rhythm (cozy sitting & swinging legs, reading starry notebook, napping, graceful occasional stroll)
+      const isOrigCompanion = (appState?.config?.pet?.form || 'chibi') === 'original';
+
       if (forcePlayful) {
-        const shows = ['hop_prep', 'music', 'study', 'float_magic', 'celebrate', 'peek', 'spin_joy', 'dash_run'];
+        const shows = isOrigCompanion
+          ? ['music', 'study', 'celebrate', 'sleepy', 'stroll', 'float_magic', 'peek']
+          : ['hop_prep', 'music', 'study', 'float_magic', 'celebrate', 'peek', 'spin_joy', 'dash_run'];
         const pick = shows[Math.floor(Math.random() * shows.length)];
         enterBehavior(pick, true);
         return;
       }
 
-      if (pet.boredom > 26 && roll < 0.35) {
+      if (pet.boredom > 24 && roll < (isOrigCompanion ? 0.42 : 0.35)) {
         enterBehavior('sleepy');
+        return;
+      }
+
+      if (isOrigCompanion) {
+        if (roll < 0.24 && !pet.isFloating) {
+          enterBehavior('stroll');
+        } else if (roll < 0.44) {
+          enterBehavior('music');
+        } else if (roll < 0.64) {
+          enterBehavior('study');
+        } else if (roll < 0.80) {
+          enterBehavior('sleepy');
+        } else {
+          // Relaxed seated idle swinging legs
+          pet.state = 'idle';
+          pet.isCommanded = false;
+          pet.stateTimer = 5.0 + Math.random() * 4.5;
+        }
         return;
       }
 
@@ -1144,16 +1216,40 @@
       // Tall anime illustration needs slightly subtler angles than chibi for realistic grace
       const isTall = (appState?.config?.pet?.form || 'chibi') === 'original';
       const amp = isTall ? 0.72 : 1.0;
+      const rigForLegs = getCurrentRig();
 
-      if (isDragging) {
-        // Cute dangling air-paddling kicks (restrained angle so legs never scissor awkwardly!)
-        const kickPhase = now * 0.0135;
+      if (rigForLegs?.meta?.isSeated) {
+        // DESKTOP-MATE SEATED DANGLING CALF SWING!
+        // Thighs & seat stay comfortably anchored; BOTH lower legs swing independently from her knees!
+        const lively =
+          pet.state === 'music' ||
+          pet.state === 'celebrate' ||
+          pet.state === 'greet_wave' ||
+          pet.state === 'hungry_hop' ||
+          pet.state === 'affection_spin' ||
+          pet.state === 'comfort_hug' ||
+          isTalking;
+        const quietGame = isGameMode() && !isHovered && !isTalking && !isAiBusy;
+        const speed = lively ? 0.0064 : (quietGame ? 0.0017 : (pet.state === 'study' || pet.state === 'study_focus' ? 0.0020 : 0.0028));
+        const swingAmp = lively ? 0.17 : (quietGame ? 0.055 : (pet.state === 'study' || pet.state === 'study_focus' ? 0.07 : 0.12));
+        const ph = now * speed;
+        const sL = Math.sin(ph);
+        const sR = Math.sin(ph + Math.PI * 0.84); // Slight organic phase offset feels genuinely alive!
+        tHipL = sL * swingAmp;
+        tHipR = sR * swingAmp;
+        tSyL = 1 - Math.max(0, Math.cos(ph)) * (lively ? 0.055 : 0.032);
+        tSyR = 1 - Math.max(0, Math.cos(ph + Math.PI * 0.84)) * (lively ? 0.055 : 0.032);
+        tTorsoBob = lively ? -Math.abs(Math.sin(ph)) * 3.0 : -Math.sin(now * 0.0024) * 1.4;
+        tTorsoShift = pet.tilt * 6.0;
+      } else if (isDragging) {
+        // Cute dangling air-paddling kicks (extra lively in Original picked-up catgirl pose!)
+        const kickPhase = now * 0.0145;
         const sL = Math.sin(kickPhase);
         const sR = Math.sin(kickPhase + Math.PI);
-        tHipL = sL * 0.24 * amp;
-        tHipR = sR * 0.24 * amp;
-        tKneeL = (0.06 + Math.max(0, -Math.cos(kickPhase)) * 0.16) * amp;
-        tKneeR = -(0.06 + Math.max(0, -Math.cos(kickPhase + Math.PI)) * 0.16) * amp;
+        tHipL = sL * (isTall ? 0.24 : 0.24) * (isTall ? 0.88 : 1.0);
+        tHipR = sR * (isTall ? 0.24 : 0.24) * (isTall ? 0.88 : 1.0);
+        tKneeL = (0.08 + Math.max(0, -Math.cos(kickPhase)) * 0.18) * (isTall ? 0.85 : 1.0);
+        tKneeR = -(0.08 + Math.max(0, -Math.cos(kickPhase + Math.PI)) * 0.18) * (isTall ? 0.85 : 1.0);
         tLiftL = Math.max(0, sL) * 4.5;
         tLiftR = Math.max(0, sR) * 4.5;
         tSyL = 1 - Math.max(0, sL) * 0.06;
@@ -1294,8 +1390,19 @@
       const hipRatioX = side === 'L' ? meta.hipLXRatio : meta.hipRXRatio;
       const hipX = -drawW / 2 + drawW * hipRatioX;
       const hipY = -drawH + drawH * meta.hipYRatio;
-      const kneeY = -drawH + drawH * meta.kneeYRatio;
 
+      if (meta.isSeated) {
+        // Seated Desktop-Mate calf dangling directly from the knee pivot (single crisp HD draw!)
+        ctx.save();
+        ctx.translate(hipX, hipY);
+        ctx.rotate(ls.hip);
+        ctx.scale(1, ls.scaleY);
+        ctx.drawImage(legImg, -hipX - drawW / 2, -hipY - drawH, drawW, drawH);
+        ctx.restore();
+        return;
+      }
+
+      const kneeY = -drawH + drawH * meta.kneeYRatio;
       const srcKneeY = Math.round(legImg.naturalHeight * meta.kneeYRatio);
       const kneeOverlapSrc = 10;
       const kneeOverlapDst = (kneeOverlapSrc / legImg.naturalHeight) * drawH;
@@ -1405,6 +1512,10 @@
         pet.state !== 'float_magic';
 
       const rig = getCurrentRig();
+      const spriteKey = getCurrentSpriteKey();
+      const isSleepPose = spriteKey === 'original_sleep';
+      const effectiveH = isSleepPose ? h * 0.56 : h;
+
       if (rig) {
         const bodyImg = rig.body;
         const aspect = bodyImg.naturalWidth / bodyImg.naturalHeight;
@@ -1417,12 +1528,29 @@
         if (rootTilt !== 0) ctx.rotate(rootTilt);
         ctx.scale(pet.facingScaleX * pet.scaleX, pet.scaleY);
 
+        // Delicate glowing starlight seat ledge behind her knees when sitting!
+        if (rig.meta.isSeated) {
+          const seatY = -drawH + drawH * (rig.meta.hipYRatio - 0.015);
+          ctx.save();
+          const grad = ctx.createLinearGradient(-drawW * 0.48, seatY, drawW * 0.48, seatY);
+          grad.addColorStop(0, 'rgba(167, 139, 250, 0)');
+          grad.addColorStop(0.22, pet.isFloating ? 'rgba(167, 139, 250, 0.42)' : 'rgba(167, 139, 250, 0.24)');
+          grad.addColorStop(0.5, pet.isFloating ? 'rgba(232, 121, 249, 0.56)' : 'rgba(196, 181, 253, 0.34)');
+          grad.addColorStop(0.78, pet.isFloating ? 'rgba(167, 139, 250, 0.42)' : 'rgba(167, 139, 250, 0.24)');
+          grad.addColorStop(1, 'rgba(167, 139, 250, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.ellipse(0, seatY + 2, drawW * 0.46, pet.isFloating ? 6.5 : 4.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
         // Crisp subtle drop shadow (no heavy blur haze!)
         ctx.shadowColor = isHovered ? 'rgba(139, 92, 246, 0.35)' : 'rgba(28, 16, 64, 0.22)';
         ctx.shadowBlur = isHovered ? 7 : 3;
         ctx.shadowOffsetY = 2;
 
-        // 1) Draw back leg first, then front leg (planted flat on ground when standing/swaying!)
+        // 1) Draw back leg first, then front leg (planted flat on ground when standing, dangling freely from knees when seated!)
         if (rig.meta.isSide) {
           drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, plantedFeet);
           drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, plantedFeet);
@@ -1434,7 +1562,7 @@
           drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, plantedFeet);
         }
 
-        // 2) Draw upper body as ONE crisp HD image pivoting naturally around the waist/hip joint!
+        // 2) Draw upper body as ONE crisp HD image pivoting around the exact knee/seat line so calves stay 100% seamless!
         const hipCenterX = -drawW / 2 + drawW * ((rig.meta.hipLXRatio + rig.meta.hipRXRatio) * 0.5);
         const hipY = -drawH + drawH * rig.meta.hipYRatio;
         const breathe = Math.sin(now * 0.0028);
@@ -1442,24 +1570,30 @@
         const breatheSY = 1 - breathe * 0.006;
 
         ctx.save();
-        ctx.translate(hipCenterX + legs.torsoShiftX, hipY + legs.torsoBobY);
-        ctx.rotate(torsoSway);
+        ctx.translate(hipCenterX + (rig.meta.isSeated ? 0 : legs.torsoShiftX), hipY + (rig.meta.isSeated ? legs.torsoBobY * 0.25 : legs.torsoBobY));
+        ctx.rotate(rig.meta.isSeated ? torsoSway * 0.58 : torsoSway);
         ctx.scale(breatheSX, breatheSY);
         ctx.drawImage(bodyImg, -drawW / 2 - hipCenterX, -drawH - hipY, drawW, drawH);
         ctx.restore();
 
         ctx.restore();
       } else if (img && img.complete && img.naturalWidth > 0) {
-        // Fallback for custom user-uploaded skins (crisp single-pass HD)
+        // Crisp single-pass HD renderer (used for cozy desk-nap orig_sleep pose + custom user-uploaded skins)
         const aspect = img.naturalWidth / img.naturalHeight;
-        const drawH = h;
+        const drawH = effectiveH;
         const drawW = drawH * aspect;
 
         ctx.save();
         if (quietDim) ctx.globalAlpha = 0.90;
         ctx.translate(drawFeetX, drawFeetY);
-        ctx.rotate(pet.tilt);
-        ctx.scale(pet.facingScaleX * pet.scaleX, pet.scaleY);
+        if (isSleepPose) {
+          // Gentle peaceful breathing rise-and-fall anchored flat to the bottom edge
+          const napBreathe = Math.sin(now * 0.0022);
+          ctx.scale(pet.facingScaleX * (1 - napBreathe * 0.010), 1 + napBreathe * 0.024);
+        } else {
+          ctx.rotate(pet.tilt);
+          ctx.scale(pet.facingScaleX * pet.scaleX, pet.scaleY);
+        }
 
         ctx.shadowColor = isHovered ? 'rgba(139, 92, 246, 0.35)' : 'rgba(28, 16, 64, 0.22)';
         ctx.shadowBlur = isHovered ? 7 : 3;
@@ -1474,7 +1608,7 @@
         for (const s of ambientStars) {
           const a = s.angle + now * 0.0007 * s.speed;
           const sx = drawFeetX + Math.cos(a) * w * s.rx;
-          const sy = drawFeetY - h * 0.56 + Math.sin(a * 1.4) * h * s.ry;
+          const sy = drawFeetY - effectiveH * 0.56 + Math.sin(a * 1.4) * effectiveH * s.ry;
           const pulse = 0.75 + 0.25 * Math.sin(now * 0.004 + s.angle);
           drawFourPointStar(sx, sy, s.size * pulse, s.color, 0.82 * pulse);
         }
@@ -1522,8 +1656,9 @@
     }
 
     function syncOverlayUI(now) {
+      const b = getPetBounds();
       const bubbleX = Math.max(148, Math.min(viewW - 148, pet.x));
-      const bubbleY = Math.max(SAFE_TOP_Y + 96, pet.y - pet.baseH - 8);
+      const bubbleY = Math.max(SAFE_TOP_Y + 96, pet.y - b.height - 10);
       bubbleEl.style.left = `${bubbleX}px`;
       bubbleEl.style.top = `${bubbleY}px`;
 
@@ -1694,8 +1829,8 @@
           pet.stateTimer = 8.0 + Math.random() * 5.0;
           impulseSquash(1.06, 0.94, 0);
           window.petAPI.savePetPos(pet.x, pet.y);
-        } else if (releaseSpeed < 160 && groundY - pet.y > 110) {
-          // Placed gently up in the air -> hover with magic starlight halo!
+        } else if (releaseSpeed < ((appState?.config?.pet?.form || 'chibi') === 'original' ? 240 : 160) && groundY - pet.y > ((appState?.config?.pet?.form || 'chibi') === 'original' ? 60 : 110)) {
+          // Placed gently up in the air -> sit on glowing starlight seat / hover with magic halo!
           pet.gameHomeX = pet.x;
           pet.gameHomeY = pet.y;
           pet.isFloating = true;
@@ -1704,9 +1839,9 @@
           pet.vy = 0;
           pet.state = 'idle';
           pet.stateElapsed = 0;
-          pet.stateTimer = 4.5;
+          pet.stateTimer = 5.5;
           impulseSquash(1.06, 0.94, 0);
-          showBubble('我就先浮在这里陪你哦 ✧', 2200);
+          showBubble((appState?.config?.pet?.form || 'chibi') === 'original' ? '我就坐在这个星光座上陪你哦 ✧' : '我就先浮在这里陪你哦 ✧', 2200);
           window.petAPI.savePetPos(pet.x, pet.y);
         } else {
           // Toss or drop with real gravity arc!

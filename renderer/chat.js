@@ -617,7 +617,7 @@ btnModeEfficiency.onclick = () => {
 btnToggleForm.onclick = () => {
   const nextForm = state.config.pet.form === 'original' ? 'chibi' : 'original';
   window.petAPI.saveConfig({ pet: { ...state.config.pet, form: nextForm } });
-  showToast(nextForm === 'original' ? '桌宠已切换为原画立绘' : '桌宠已切换为 Q 版差分');
+  showToast(nextForm === 'original' ? '桌宠已切换为原画桌面伴侣（坐姿多姿态）' : '桌宠已切换为 Q 版萌宠立绘');
 };
 
 btnQuickModel.onclick = () => {
