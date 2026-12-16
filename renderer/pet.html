@@ -207,7 +207,345 @@
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
 
-    // Preload base sprites + articulated rig layers (Chibi classic sprites + Original Desktop-Mate Multi-Pose Companion!)
+    // ---------- 60 FPS WebGL Live2D ArtMesh Renderer (Zero seam-tearing, zero blur, hardware-accelerated!) ----------
+    const MESH_COLS = 34;
+    const MESH_ROWS = 46;
+    const MESH_PAD = 0.24; // 24% transparent padding so flowing hair, waving hands & tail never clip
+
+    const glCanvas = document.createElement('canvas');
+    const gl = glCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, preserveDrawingBuffer: true })
+            || glCanvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: true, preserveDrawingBuffer: true });
+    const isGL2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+
+    const glMesh = (() => {
+      if (!gl) return null;
+      const vsSrc = `
+        attribute vec2 a_pos;
+        attribute vec2 a_uv;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = a_uv;
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+      const fsSrc = `
+        precision highp float;
+        uniform sampler2D u_tex;
+        varying vec2 v_uv;
+        void main() {
+          gl_FragColor = texture2D(u_tex, v_uv);
+        }
+      `;
+      function compile(type, src) {
+        const s = gl.createShader(type);
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+          console.error('Shader error:', gl.getShaderInfoLog(s));
+          return null;
+        }
+        return s;
+      }
+      const vs = compile(gl.VERTEX_SHADER, vsSrc);
+      const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+      if (!vs || !fs) return null;
+      const prog = gl.createProgram();
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+      gl.useProgram(prog);
+
+      const vertsX = MESH_COLS + 1;
+      const vertsY = MESH_ROWS + 1;
+      const numVerts = vertsX * vertsY;
+      const uvData = new Float32Array(numVerts * 2);
+      const posData = new Float32Array(numVerts * 2);
+      let vi = 0;
+      for (let r = 0; r < vertsY; r++) {
+        const v = r / MESH_ROWS;
+        for (let c = 0; c < vertsX; c++) {
+          const u = c / MESH_COLS;
+          uvData[vi] = u;
+          uvData[vi + 1] = v;
+          vi += 2;
+        }
+      }
+      const indices = new Uint16Array(MESH_COLS * MESH_ROWS * 6);
+      let ii = 0;
+      for (let r = 0; r < MESH_ROWS; r++) {
+        for (let c = 0; c < MESH_COLS; c++) {
+          const tl = r * vertsX + c;
+          const tr = tl + 1;
+          const bl = tl + vertsX;
+          const br = bl + 1;
+          indices[ii++] = tl; indices[ii++] = bl; indices[ii++] = tr;
+          indices[ii++] = tr; indices[ii++] = bl; indices[ii++] = br;
+        }
+      }
+
+      const posBuf = gl.createBuffer();
+      const uvBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, uvData, gl.STATIC_DRAW);
+
+      const idxBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+
+      const aPos = gl.getAttribLocation(prog, 'a_pos');
+      const aUv = gl.getAttribLocation(prog, 'a_uv');
+      const uTex = gl.getUniformLocation(prog, 'u_tex');
+
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+      const texCache = new WeakMap();
+      function getTexture(img) {
+        let tex = texCache.get(img);
+        if (tex) return tex;
+        tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        if (isGL2) {
+          gl.generateMipmap(gl.TEXTURE_2D);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        } else {
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        }
+        texCache.set(img, tex);
+        return tex;
+      }
+
+      return { prog, posBuf, uvBuf, idxBuf, posData, uvData, aPos, aUv, uTex, indexCount: indices.length, getTexture };
+    })();
+
+    function clamp01(x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
+    function smoothstep(edge0, edge1, x) {
+      const t = clamp01((x - edge0) / (edge1 - edge0));
+      return t * t * (3 - 2 * t);
+    }
+
+    // Continuous Live2D-grade vertex deformer (zero seam tearing, coherent rigid face, 2-stage smooth arms, S-wave tail & flowing hair!)
+    function evalLive2DDeform(u, v, meta, p) {
+      let dx = 0;
+      let dy = 0;
+      const anchorV = meta.anchorV ?? meta.hipYRatio ?? 0.80;
+      const tUp = clamp01((anchorV - v) / Math.max(0.15, anchorV));
+
+      // 1. Coherent Rigid Head Zone (face, eyes & mouth NEVER distort like rubber!)
+      const head = meta.head;
+      let hW = 0;
+      if (head) {
+        const hd = Math.hypot((u - head.cx) / head.rx, (v - head.cy) / head.ry);
+        hW = smoothstep(1.38, 0.76, hd);
+      }
+
+      // 2. Smooth S-Curve Spine Sway (strictly 0 at feet/seat anchor -> arcs naturally toward shoulders & head)
+      const spineCurve = Math.pow(tUp, 1.32);
+      dx += spineCurve * p.sway;
+      dy += spineCurve * (p.sway * p.sway) * 0.22 + spineCurve * p.bobV;
+
+      // Apply coherent head tilt (lags torso slightly for natural S-bend!) + subtle 2.5D mouse-look parallax
+      if (head && hW > 0.001) {
+        const du = u - head.cx;
+        const dv = (v - head.cy) / p.aspect;
+        const ct = Math.cos(p.headTilt);
+        const st = Math.sin(p.headTilt);
+        const rotDx = (du * ct - dv * st) - du;
+        const rotDy = ((du * st + dv * ct) - dv) * p.aspect;
+        dx += (rotDx + p.lookX) * hW;
+        dy += (rotDy + p.lookY) * hW;
+      }
+
+      // 3. Asymmetric Ribcage Breathing (expands chest softly outward & upward — NOT elevator scaling!)
+      const chest = meta.chest;
+      if (chest) {
+        const cd = Math.hypot((u - chest.cx) / chest.rx, (v - chest.cy) / chest.ry);
+        const cW = Math.exp(-cd * cd * 1.45) * (1 - hW * 0.85);
+        dx += (u - chest.cx) * p.breath * 0.026 * cW;
+        dy += -p.breath * 0.0075 * cW;
+      }
+
+      // 4. Continuous 2-Stage Natural Arms & Hands (shoulder->elbow->wrist phase lag, ZERO torn cutouts!)
+      if (meta.arms) {
+        for (const a of meta.arms) {
+          const rx = a.rx || 0.10;
+          const ry = a.ry || 0.12;
+          const d = Math.hypot((u - a.cx) / rx, (v - a.cy) / ry);
+          const mask = smoothstep(1.32, 0.42, d) * (1 - hW * 0.92);
+          if (mask < 0.002) continue;
+
+          // Distance progress along arm from elbow/shoulder pivot toward hand tip (0 at pivot -> 1 at hand)
+          const vx = a.tx - a.px;
+          const vy = a.ty - a.py;
+          const lenSq = vx * vx + vy * vy + 1e-6;
+          const prog = clamp01(((u - a.px) * vx + (v - a.py) * vy) / lenSq);
+          const bend = Math.pow(prog, 1.42);
+          const phaseOff = a.side < 0 ? 0 : 0.85;
+
+          if (a.mode === 'peace_wave') {
+            // Silky 60 FPS Japanese anime peace-sign wave: elbow leads, wrist & fingers follow 0.14s behind!
+            const w = Math.sin(p.time * 5.2 - prog * 0.72);
+            dx += w * bend * 0.056 * mask;
+            dy += -Math.abs(w) * bend * 0.011 * mask;
+          } else if (a.mode === 'cheer') {
+            const w = Math.sin(p.time * 5.2 - phaseOff - prog * 0.55);
+            const c = Math.cos(p.time * 5.2 - phaseOff);
+            dx += c * a.side * bend * 0.022 * mask;
+            dy += -w * bend * 0.024 * mask;
+          } else if (a.mode === 'paw_flutter') {
+            const w = Math.sin(p.time * 12.5 + phaseOff * 2.2 - prog * 0.5);
+            dx += Math.cos(p.time * 12.5 + phaseOff) * a.side * bend * 0.014 * mask;
+            dy += w * bend * 0.020 * mask;
+          } else if (a.mode === 'walk_swing') {
+            // Opposite-phase continuous arm swing cleanly locked to walkPhase!
+            const sw = Math.sin(p.walkPhase) * a.side * p.walkSwingAmp;
+            dx += sw * bend * 0.048 * mask;
+            dy += -Math.abs(sw) * bend * 0.014 * mask;
+          } else if (a.mode === 'think_tap') {
+            const w = Math.sin(p.time * 3.4 - prog * 0.4);
+            dy += w * bend * 0.008 * mask;
+            dx += Math.cos(p.time * 3.4) * bend * 0.004 * mask;
+          } else {
+            // Soft curved breathing shoulder-to-wrist arc (never wooden, never creepy!)
+            const w = Math.sin(p.time * 2.35 - 0.65 - phaseOff - prog * 0.5);
+            const c = Math.cos(p.time * 1.85 - phaseOff);
+            const amp = p.armCalmAmp;
+            dx += c * a.side * bend * amp * 0.75 * mask;
+            dy += w * bend * amp * mask;
+          }
+        }
+      }
+
+      // 5. Silky 60 FPS Traveling Wind Wave on Outer Flowing Hair & Starlight Ribbons!
+      if (meta.hair) {
+        const hr = meta.hair;
+        let hairW = 0;
+        let hairProg = 0;
+        if (meta.isSide) {
+          // Flowing hair streams behind the head/back (u < hr.backX)
+          const backFactor = smoothstep(hr.backX + 0.08, hr.backX - 0.14, u);
+          const vBand = smoothstep(hr.top - 0.04, hr.top + 0.08, v) * smoothstep(hr.bot + 0.08, hr.bot - 0.04, v);
+          hairW = backFactor * vBand * (1 - hW * 0.9);
+          hairProg = clamp01((hr.backX + 0.06 - u) / 0.48) * 0.65 + clamp01((v - hr.top) / Math.max(0.1, hr.bot - hr.top)) * 0.35;
+        } else {
+          const distFromCenter = Math.abs(u - head.cx);
+          const outFactor = smoothstep(hr.core, hr.core + 0.14, distFromCenter);
+          const vBand = smoothstep(hr.top - 0.04, hr.top + 0.08, v) * smoothstep(hr.bot + 0.08, hr.bot - 0.04, v);
+          hairW = outFactor * vBand * (1 - hW * 0.92);
+          hairProg = clamp01((v - hr.top) / Math.max(0.1, hr.bot - hr.top));
+        }
+        if (hairW > 0.002) {
+          const sideSign = u < (head?.cx ?? 0.5) ? -1 : 1;
+          const wave = Math.sin(p.time * 2.25 - v * 7.2 + sideSign * 0.75);
+          const flutter = Math.pow(hairProg, 1.35);
+          dx += (wave * p.hairAmp + p.hairLagX) * flutter * hairW;
+          dy += Math.cos(p.time * 2.25 - v * 6.0) * (p.hairAmp * 0.25) * flutter * hairW;
+        }
+      }
+
+      // 6. Real Feline Progressive Traveling S-Wave Cat Tail!
+      if (meta.tail) {
+        const tl = meta.tail;
+        const vx = tl.tx - tl.rx;
+        const vy = tl.ty - tl.ry;
+        const len = Math.hypot(vx, vy) + 1e-6;
+        const ux = vx / len, uy = vy / len;
+        const relX = u - tl.rx, relY = v - tl.ry;
+        const proj = relX * ux + relY * uy;
+        const d = clamp01(proj / len);
+        const perp = Math.abs(relX * (-uy) + relY * ux);
+        const tW = smoothstep(tl.rad, tl.rad * 0.35, perp) * smoothstep(0.0, 0.20, d) * smoothstep(1.22, 0.96, proj / len);
+        if (tW > 0.002) {
+          const sWave = Math.sin(p.time * p.tailFreq - d * 2.9) * d * d * p.tailAmp;
+          dx += (-uy) * sWave * tW;
+          dy += (ux) * sWave * tW;
+        }
+      }
+
+      // 7. Cute 60 FPS Cat Ear Twitches & Spring-Physics Ahoge (呆毛)!
+      if (meta.earL && p.earL !== 0) {
+        const ed = Math.hypot((u - meta.earL.cx) / meta.earL.rx, (v - meta.earL.cy) / meta.earL.ry);
+        const eW = Math.exp(-ed * ed * 2.2);
+        dx -= p.earL * 0.016 * eW;
+        dy += p.earL * 0.014 * eW;
+      }
+      if (meta.earR && p.earR !== 0) {
+        const ed = Math.hypot((u - meta.earR.cx) / meta.earR.rx, (v - meta.earR.cy) / meta.earR.ry);
+        const eW = Math.exp(-ed * ed * 2.2);
+        dx += p.earR * 0.016 * eW;
+        dy += p.earR * 0.014 * eW;
+      }
+      if (meta.ahoge) {
+        const ad = Math.hypot((u - meta.ahoge.cx) / meta.ahoge.rx, (v - meta.ahoge.cy) / meta.ahoge.ry);
+        const aW = Math.exp(-ad * ad * 2.1) * smoothstep(meta.ahoge.baseV, meta.ahoge.baseV - 0.06, v);
+        dx += p.ahoge * 0.042 * aW;
+        dy += Math.abs(p.ahoge) * 0.010 * aW;
+      }
+
+      return { dx, dy };
+    }
+
+    function renderMeshToGLCanvas(img, drawW, drawH, meta, deformParams) {
+      if (!glMesh || !img || !img.complete || img.naturalWidth === 0) return null;
+      const padX = drawW * MESH_PAD;
+      const padY = drawH * MESH_PAD;
+      const totalW = drawW + padX * 2;
+      const totalH = drawH + padY * 2;
+      const bufW = Math.max(2, Math.round(totalW * dpr));
+      const bufH = Math.max(2, Math.round(totalH * dpr));
+      if (glCanvas.width !== bufW || glCanvas.height !== bufH) {
+        glCanvas.width = bufW;
+        glCanvas.height = bufH;
+      }
+
+      const vertsX = MESH_COLS + 1;
+      const vertsY = MESH_ROWS + 1;
+      const posData = glMesh.posData;
+      let vi = 0;
+      for (let r = 0; r < vertsY; r++) {
+        const v = r / MESH_ROWS;
+        for (let c = 0; c < vertsX; c++) {
+          const u = c / MESH_COLS;
+          const off = evalLive2DDeform(u, v, meta, deformParams);
+          const px = padX + (u + off.dx) * drawW;
+          const py = padY + (v + off.dy) * drawH;
+          posData[vi] = (px / totalW) * 2 - 1;
+          posData[vi + 1] = 1 - (py / totalH) * 2;
+          vi += 2;
+        }
+      }
+
+      gl.viewport(0, 0, bufW, bufH);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(glMesh.prog);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, glMesh.posBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, posData, gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(glMesh.aPos);
+      gl.vertexAttribPointer(glMesh.aPos, 2, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, glMesh.uvBuf);
+      gl.enableVertexAttribArray(glMesh.aUv);
+      gl.vertexAttribPointer(glMesh.aUv, 2, gl.FLOAT, false, 0, 0);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, glMesh.getTexture(img));
+      gl.uniform1i(glMesh.uTex, 0);
+
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glMesh.idxBuf);
+      gl.drawElements(gl.TRIANGLES, glMesh.indexCount, gl.UNSIGNED_SHORT, 0);
+      return { padX, padY, totalW, totalH };
+    }
+
+    // Preload base sprites + intact HD body & articulated leg layers (ZERO scissors cuts on arms/hair!)
     const SPRITE_KEYS = {
       original: 'orig_sit',
       original_happy: 'orig_happy',
@@ -224,82 +562,179 @@
     const RIG_META = {
       chibi_idle: {
         hipYRatio: 0.787, kneeYRatio: 0.874, hipLXRatio: 0.383, hipRXRatio: 0.525, isSide: false,
-        armL: { px: 0.32, py: 0.59 }, armR: { px: 0.58, py: 0.59 },
-        tail: { px: 0.31, py: 0.81 }, ahoge: { px: 0.422, py: 0.125 },
+        head: { cx: 0.44, cy: 0.34, rx: 0.25, ry: 0.17 },
+        chest: { cx: 0.45, cy: 0.60, rx: 0.16, ry: 0.11 },
+        hair: { core: 0.24, top: 0.40, bot: 0.84 },
+        arms: [
+          { cx: 0.22, cy: 0.67, rx: 0.11, ry: 0.09, px: 0.32, py: 0.59, tx: 0.15, ty: 0.72, side: -1, mode: 'calm' },
+          { cx: 0.67, cy: 0.67, rx: 0.11, ry: 0.09, px: 0.57, py: 0.59, tx: 0.74, ty: 0.72, side: 1, mode: 'calm' },
+        ],
+        tail: { rx: 0.33, ry: 0.80, tx: 0.20, ty: 0.89, rad: 0.08 },
+        earL: { cx: 0.21, cy: 0.14, rx: 0.09, ry: 0.07 },
+        earR: { cx: 0.67, cy: 0.14, rx: 0.09, ry: 0.07 },
+        ahoge: { cx: 0.44, cy: 0.06, rx: 0.11, ry: 0.06, baseV: 0.13 },
         skin: '#ffeae0',
         eyes: [{ cx: 0.315, cy: 0.378, rx: 0.084, ry: 0.055 }, { cx: 0.568, cy: 0.378, rx: 0.084, ry: 0.055 }],
         mouth: { cx: 0.440, cy: 0.456, r: 0.017 },
       },
       chibi_happy: {
         hipYRatio: 0.821, kneeYRatio: 0.888, hipLXRatio: 0.422, hipRXRatio: 0.543, isSide: false,
-        armL: { px: 0.38, py: 0.61 }, armR: { px: 0.62, py: 0.61 },
-        ahoge: { px: 0.472, py: 0.132 },
+        head: { cx: 0.48, cy: 0.38, rx: 0.24, ry: 0.18 },
+        chest: { cx: 0.49, cy: 0.65, rx: 0.15, ry: 0.10 },
+        hair: { core: 0.27, top: 0.45, bot: 0.85 },
+        arms: [
+          { cx: 0.24, cy: 0.57, rx: 0.11, ry: 0.09, px: 0.38, py: 0.62, tx: 0.20, ty: 0.53, side: -1, mode: 'cheer' },
+          { cx: 0.74, cy: 0.57, rx: 0.11, ry: 0.09, px: 0.61, py: 0.62, tx: 0.78, ty: 0.53, side: 1, mode: 'cheer' },
+        ],
+        tail: { rx: 0.66, ry: 0.76, tx: 0.79, ty: 0.69, rad: 0.08 },
+        earL: { cx: 0.26, cy: 0.15, rx: 0.09, ry: 0.07 },
+        earR: { cx: 0.72, cy: 0.15, rx: 0.09, ry: 0.07 },
+        ahoge: { cx: 0.49, cy: 0.07, rx: 0.11, ry: 0.06, baseV: 0.14 },
         skin: '#ffeae0',
         eyes: [{ cx: 0.360, cy: 0.432, rx: 0.070, ry: 0.056 }, { cx: 0.602, cy: 0.432, rx: 0.070, ry: 0.056 }],
         mouth: { cx: 0.482, cy: 0.494, r: 0.018 },
       },
       chibi_think: {
         hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.383, hipRXRatio: 0.518, isSide: false,
-        armL: { px: 0.34, py: 0.58 }, armR: { px: 0.58, py: 0.60 },
-        ahoge: { px: 0.455, py: 0.125 },
+        head: { cx: 0.46, cy: 0.34, rx: 0.24, ry: 0.17 },
+        chest: { cx: 0.46, cy: 0.61, rx: 0.15, ry: 0.10 },
+        hair: { core: 0.25, top: 0.42, bot: 0.84 },
+        arms: [
+          { cx: 0.28, cy: 0.56, rx: 0.10, ry: 0.10, px: 0.34, py: 0.61, tx: 0.28, ty: 0.48, side: -1, mode: 'think_tap' },
+          { cx: 0.65, cy: 0.69, rx: 0.10, ry: 0.09, px: 0.56, py: 0.61, tx: 0.72, ty: 0.73, side: 1, mode: 'calm' },
+        ],
+        tail: { rx: 0.66, ry: 0.74, tx: 0.79, ty: 0.65, rad: 0.08 },
+        earL: { cx: 0.24, cy: 0.14, rx: 0.09, ry: 0.07 },
+        earR: { cx: 0.69, cy: 0.14, rx: 0.09, ry: 0.07 },
+        ahoge: { cx: 0.47, cy: 0.06, rx: 0.11, ry: 0.06, baseV: 0.13 },
         skin: '#ffeae0',
         eyes: [{ cx: 0.342, cy: 0.372, rx: 0.078, ry: 0.054 }, { cx: 0.585, cy: 0.382, rx: 0.078, ry: 0.054 }],
         mouth: { cx: 0.460, cy: 0.458, r: 0.015 },
       },
       chibi_work: {
         hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.368, hipRXRatio: 0.514, isSide: false,
-        tail: { px: 0.76, py: 0.83 }, ahoge: { px: 0.435, py: 0.125 },
+        head: { cx: 0.44, cy: 0.33, rx: 0.24, ry: 0.17 },
+        chest: { cx: 0.44, cy: 0.60, rx: 0.17, ry: 0.11 },
+        hair: { core: 0.26, top: 0.40, bot: 0.84 },
+        arms: [],
+        tail: { rx: 0.70, ry: 0.82, tx: 0.88, ty: 0.76, rad: 0.08 },
+        earL: { cx: 0.22, cy: 0.14, rx: 0.09, ry: 0.07 },
+        earR: { cx: 0.67, cy: 0.14, rx: 0.09, ry: 0.07 },
+        ahoge: { cx: 0.45, cy: 0.06, rx: 0.11, ry: 0.06, baseV: 0.13 },
         skin: '#ffeae0',
         eyes: [{ cx: 0.320, cy: 0.348, rx: 0.076, ry: 0.050 }, { cx: 0.558, cy: 0.354, rx: 0.076, ry: 0.050 }],
         mouth: { cx: 0.438, cy: 0.415, r: 0.014 },
       },
       chibi_side: {
         hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.539, hipRXRatio: 0.669, isSide: true, restL: -0.20, restR: 0.20,
-        armL: { px: 0.51, py: 0.57 }, armR: { px: 0.74, py: 0.58 },
-        tail: { px: 0.24, py: 0.82 }, ahoge: { px: 0.690, py: 0.118 },
+        head: { cx: 0.66, cy: 0.34, rx: 0.24, ry: 0.17 },
+        chest: { cx: 0.61, cy: 0.62, rx: 0.15, ry: 0.10 },
+        hair: { backX: 0.45, top: 0.36, bot: 0.78 },
+        arms: [
+          { cx: 0.39, cy: 0.66, rx: 0.13, ry: 0.10, px: 0.51, py: 0.57, tx: 0.31, ty: 0.71, side: -1, mode: 'walk_swing' },
+          { cx: 0.83, cy: 0.66, rx: 0.13, ry: 0.09, px: 0.73, py: 0.58, tx: 0.92, ty: 0.71, side: 1, mode: 'walk_swing' },
+        ],
+        tail: { rx: 0.33, ry: 0.81, tx: 0.09, ty: 0.84, rad: 0.08 },
+        earL: { cx: 0.55, cy: 0.14, rx: 0.10, ry: 0.07 },
+        earR: { cx: 0.78, cy: 0.14, rx: 0.08, ry: 0.07 },
+        ahoge: { cx: 0.68, cy: 0.05, rx: 0.11, ry: 0.06, baseV: 0.12 },
         skin: '#ffeae0',
         eyes: [{ cx: 0.768, cy: 0.368, rx: 0.076, ry: 0.052 }],
         mouth: { cx: 0.855, cy: 0.455, r: 0.014 },
       },
       orig_sit: {
         hipYRatio: 0.641, kneeYRatio: 0.641, hipLXRatio: 0.386, hipRXRatio: 0.517, isSide: false, isSeated: true,
-        armL: { px: 0.32, py: 0.34 }, armR: { px: 0.60, py: 0.34 },
-        tail: { px: 0.83, py: 0.56 }, ahoge: { px: 0.468, py: 0.078 },
+        head: { cx: 0.47, cy: 0.16, rx: 0.14, ry: 0.095 },
+        chest: { cx: 0.47, cy: 0.36, rx: 0.12, ry: 0.09 },
+        hair: { core: 0.16, top: 0.24, bot: 0.68 },
+        arms: [
+          { cx: 0.21, cy: 0.46, rx: 0.13, ry: 0.11, px: 0.33, py: 0.33, tx: 0.10, ty: 0.54, side: -1, mode: 'calm' },
+          { cx: 0.72, cy: 0.46, rx: 0.13, ry: 0.11, px: 0.60, py: 0.33, tx: 0.82, ty: 0.54, side: 1, mode: 'calm' },
+        ],
+        tail: { rx: 0.79, ry: 0.55, tx: 0.95, ty: 0.64, rad: 0.075 },
+        earL: { cx: 0.35, cy: 0.08, rx: 0.06, ry: 0.045 },
+        earR: { cx: 0.58, cy: 0.07, rx: 0.06, ry: 0.045 },
+        ahoge: { cx: 0.47, cy: 0.035, rx: 0.06, ry: 0.04, baseV: 0.085 },
         skin: '#fde6dc',
         eyes: [{ cx: 0.425, cy: 0.190, rx: 0.035, ry: 0.018 }, { cx: 0.525, cy: 0.184, rx: 0.035, ry: 0.018 }],
         mouth: { cx: 0.480, cy: 0.222, r: 0.012 },
       },
       orig_happy: {
         hipYRatio: 0.641, kneeYRatio: 0.641, hipLXRatio: 0.426, hipRXRatio: 0.572, isSide: false, isSeated: true,
-        armL: { px: 0.36, py: 0.38 }, armR: { px: 0.65, py: 0.37 },
-        tail: { px: 0.83, py: 0.40 }, ahoge: { px: 0.476, py: 0.078 },
+        head: { cx: 0.48, cy: 0.16, rx: 0.14, ry: 0.095 },
+        chest: { cx: 0.49, cy: 0.36, rx: 0.12, ry: 0.09 },
+        hair: { core: 0.18, top: 0.25, bot: 0.70 },
+        arms: [
+          { cx: 0.31, cy: 0.32, rx: 0.09, ry: 0.09, px: 0.37, py: 0.40, tx: 0.29, ty: 0.26, side: -1, mode: 'cheer' },
+          { cx: 0.74, cy: 0.27, rx: 0.11, ry: 0.12, px: 0.67, py: 0.39, tx: 0.76, ty: 0.19, side: 1, mode: 'peace_wave' },
+        ],
+        tail: { rx: 0.76, ry: 0.46, tx: 0.90, ty: 0.25, rad: 0.09 },
+        earL: { cx: 0.37, cy: 0.08, rx: 0.06, ry: 0.045 },
+        earR: { cx: 0.60, cy: 0.07, rx: 0.06, ry: 0.045 },
+        ahoge: { cx: 0.48, cy: 0.035, rx: 0.06, ry: 0.04, baseV: 0.085 },
         skin: '#fde6dc',
         eyes: [{ cx: 0.435, cy: 0.188, rx: 0.035, ry: 0.018 }, { cx: 0.538, cy: 0.184, rx: 0.035, ry: 0.018 }],
         mouth: { cx: 0.488, cy: 0.220, r: 0.014 },
       },
       orig_think: {
         hipYRatio: 0.641, kneeYRatio: 0.641, hipLXRatio: 0.264, hipRXRatio: 0.417, isSide: false, isSeated: true,
-        armL: { px: 0.35, py: 0.39 },
-        ahoge: { px: 0.462, py: 0.078 },
+        head: { cx: 0.50, cy: 0.16, rx: 0.14, ry: 0.095 },
+        chest: { cx: 0.49, cy: 0.36, rx: 0.12, ry: 0.09 },
+        hair: { core: 0.18, top: 0.25, bot: 0.68 },
+        arms: [
+          { cx: 0.38, cy: 0.31, rx: 0.09, ry: 0.09, px: 0.35, py: 0.40, tx: 0.43, ty: 0.24, side: -1, mode: 'think_tap' },
+        ],
+        tail: { rx: 0.80, ry: 0.57, tx: 0.66, ty: 0.72, rad: 0.08 },
+        earL: { cx: 0.38, cy: 0.08, rx: 0.06, ry: 0.045 },
+        earR: { cx: 0.62, cy: 0.07, rx: 0.06, ry: 0.045 },
+        ahoge: { cx: 0.47, cy: 0.035, rx: 0.06, ry: 0.04, baseV: 0.085 },
         skin: '#fde6dc',
         eyes: [{ cx: 0.455, cy: 0.195, rx: 0.035, ry: 0.018 }, { cx: 0.562, cy: 0.185, rx: 0.037, ry: 0.018 }],
         mouth: { cx: 0.515, cy: 0.225, r: 0.011 },
       },
       orig_drag: {
         hipYRatio: 0.596, kneeYRatio: 0.741, hipLXRatio: 0.436, hipRXRatio: 0.551, isSide: false, isSeated: false,
-        armL: { px: 0.32, py: 0.35 }, armR: { px: 0.63, py: 0.35 },
-        tail: { px: 0.40, py: 0.67 }, ahoge: { px: 0.475, py: 0.068 },
+        head: { cx: 0.50, cy: 0.14, rx: 0.14, ry: 0.088 },
+        chest: { cx: 0.50, cy: 0.34, rx: 0.12, ry: 0.08 },
+        hair: { core: 0.18, top: 0.22, bot: 0.66 },
+        arms: [
+          { cx: 0.38, cy: 0.33, rx: 0.09, ry: 0.07, px: 0.32, py: 0.36, tx: 0.43, ty: 0.31, side: -1, mode: 'paw_flutter' },
+          { cx: 0.59, cy: 0.33, rx: 0.09, ry: 0.07, px: 0.64, py: 0.36, tx: 0.54, ty: 0.31, side: 1, mode: 'paw_flutter' },
+        ],
+        tail: { rx: 0.40, ry: 0.67, tx: 0.26, ty: 0.81, rad: 0.08 },
+        earL: { cx: 0.36, cy: 0.08, rx: 0.07, ry: 0.045 },
+        earR: { cx: 0.64, cy: 0.08, rx: 0.07, ry: 0.045 },
+        ahoge: { cx: 0.48, cy: 0.03, rx: 0.06, ry: 0.035, baseV: 0.075 },
         skin: '#fde6dc',
         eyes: [{ cx: 0.452, cy: 0.165, rx: 0.035, ry: 0.018 }, { cx: 0.558, cy: 0.165, rx: 0.035, ry: 0.018 }],
         mouth: { cx: 0.502, cy: 0.200, r: 0.011 },
       },
       original_side: {
         hipYRatio: 0.594, kneeYRatio: 0.745, hipLXRatio: 0.529, hipRXRatio: 0.659, isSide: true, restL: -0.22, restR: 0.22,
-        armL: { px: 0.51, py: 0.32 }, armR: { px: 0.65, py: 0.36 },
-        tail: { px: 0.22, py: 0.69 }, ahoge: { px: 0.635, py: 0.060 },
+        head: { cx: 0.61, cy: 0.15, rx: 0.14, ry: 0.09 },
+        chest: { cx: 0.62, cy: 0.36, rx: 0.12, ry: 0.09 },
+        hair: { backX: 0.44, top: 0.20, bot: 0.58 },
+        arms: [
+          { cx: 0.41, cy: 0.46, rx: 0.12, ry: 0.11, px: 0.51, py: 0.32, tx: 0.34, ty: 0.53, side: -1, mode: 'walk_swing' },
+          { cx: 0.80, cy: 0.46, rx: 0.14, ry: 0.10, px: 0.66, py: 0.36, tx: 0.91, ty: 0.53, side: 1, mode: 'walk_swing' },
+        ],
+        tail: { rx: 0.38, ry: 0.62, tx: 0.06, ty: 0.68, rad: 0.08 },
+        earL: { cx: 0.56, cy: 0.06, rx: 0.06, ry: 0.045 },
+        earR: { cx: 0.67, cy: 0.06, rx: 0.06, ry: 0.045 },
+        ahoge: { cx: 0.64, cy: 0.028, rx: 0.06, ry: 0.035, baseV: 0.068 },
         skin: '#fde6dc',
         eyes: [{ cx: 0.655, cy: 0.168, rx: 0.026, ry: 0.017 }],
         mouth: { cx: 0.680, cy: 0.206, r: 0.009 },
+      },
+      orig_sleep_meta: {
+        anchorV: 0.92,
+        head: { cx: 0.26, cy: 0.44, rx: 0.14, ry: 0.18 },
+        chest: { cx: 0.46, cy: 0.52, rx: 0.16, ry: 0.20 },
+        hair: { core: 0.20, top: 0.46, bot: 0.88 },
+        tail: { rx: 0.82, ry: 0.68, tx: 0.78, ty: 0.86, rad: 0.10 },
+        earL: { cx: 0.14, cy: 0.34, rx: 0.06, ry: 0.08 },
+        earR: { cx: 0.26, cy: 0.22, rx: 0.06, ry: 0.08 },
+        ahoge: { cx: 0.16, cy: 0.24, rx: 0.05, ry: 0.06, baseV: 0.30 },
       },
     };
 
@@ -315,92 +750,18 @@
 
       const meta = RIG_META[fileKey];
       if (meta) {
+        // Load 100% INTACT HD body (ZERO cut holes, ZERO smudged hair patches!) + articulated legs!
         const body = new Image();
-        body.src = `../assets/rig/${fileKey}_torso.png`;
+        body.src = `../assets/rig/${fileKey}_body.png`;
         const legL = new Image();
         legL.src = `../assets/rig/${fileKey}_legL.png`;
         const legR = new Image();
         legR.src = `../assets/rig/${fileKey}_legR.png`;
-        const rigObj = { body, legL, legR, meta };
-        if (meta.armL) { const i = new Image(); i.src = `../assets/rig/${fileKey}_armL.png`; rigObj.armL = i; }
-        if (meta.armR) { const i = new Image(); i.src = `../assets/rig/${fileKey}_armR.png`; rigObj.armR = i; }
-        if (meta.tail) { const i = new Image(); i.src = `../assets/rig/${fileKey}_tail.png`; rigObj.tail = i; }
-        if (meta.ahoge) { const i = new Image(); i.src = `../assets/rig/${fileKey}_ahoge.png`; rigObj.ahoge = i; }
-        rigSprites[k] = rigObj;
+        rigSprites[k] = { body, legL, legR, meta };
       }
     }
 
-    // Preload true hand-drawn cel-animation sprite-sheet sequences (aligned & transparent!)
-    const CEL_FRAMES = {
-      orig_sit: Array.from({ length: 6 }, (_, i) => { const img = new Image(); img.src = `../assets/frames/orig_sit_${i}.png`; return img; }),
-      orig_walk: Array.from({ length: 6 }, (_, i) => { const img = new Image(); img.src = `../assets/frames/orig_walk_${i}.png`; return img; }),
-      drag: Array.from({ length: 4 }, (_, i) => { const img = new Image(); img.src = `../assets/frames/drag_${i}.png`; return img; }),
-    };
-
-    const ORIG_SIT_TIMELINE = [
-      { idx: 0, dur: 540 }, // Relaxed seated smile
-      { idx: 1, dur: 340 }, // Left hand lifts + tail curls high up
-      { idx: 2, dur: 320 }, // Genuine hand-drawn ^ ^ smile blink + right hand waves
-      { idx: 3, dur: 380 }, // Sparkling open eyes + right hand waves
-      { idx: 4, dur: 440 }, // Playful head tilt + kicking dangling legs
-      { idx: 5, dur: 360 }, // Smooth return toward Frame 0
-    ];
-    const ORIG_WALK_SEQ = [0, 1, 2, 1, 3, 4, 5, 4];
-
-    const celState = {
-      sitStep: 0,
-      sitElapsedMs: 0,
-      lastTickMs: performance.now(),
-    };
-
-    function getActiveCelFrame(now) {
-      if (customImg && customImg.complete && customImg.naturalWidth > 0) return null;
-      const form = appState?.config?.pet?.form || 'chibi';
-      const dtMs = Math.min(80, Math.max(0, now - celState.lastTickMs));
-      celState.lastTickMs = now;
-
-      // 1. Iconic Gemini-neko "><" 4-frame hand-drawn animation when picked up/dragged OR poked/teased!
-      if (isDragging || pet.state === 'pout_stomp') {
-        const frames = CEL_FRAMES.drag;
-        const idx = Math.floor(now / 150) % frames.length;
-        const f = frames[idx];
-        if (f && f.complete && f.naturalWidth > 0) {
-          return { img: f, mode: 'drag', isSeated: false };
-        }
-      }
-
-      if (form === 'original') {
-        // 2. Original 6-frame hand-drawn 90-deg side walk cycle locked directly to stride phase!
-        if (isSideProfileMotion()) {
-          const frames = CEL_FRAMES.orig_walk;
-          const stepIdx = Math.abs(Math.floor(pet.walkPhase * 1.35)) % ORIG_WALK_SEQ.length;
-          const f = frames[ORIG_WALK_SEQ[stepIdx]];
-          if (f && f.complete && f.naturalWidth > 0) {
-            return { img: f, mode: 'walk', isSeated: false };
-          }
-        }
-
-        // 3. Original 6-frame hand-drawn seated living companion loop (hands lift/wave, real ^ ^ blink, head tilt, tail wave, leg kicks!)
-        const spriteKey = getCurrentSpriteKey();
-        if (spriteKey === 'original' || (spriteKey === 'original_happy' && isTalking)) {
-          const quietSlow = isGameMode() && !isHovered && !isTalking && !isAiBusy;
-          const speedMult = quietSlow ? 0.52 : (isHovered || isTalking ? 1.28 : 1.0);
-          celState.sitElapsedMs += dtMs * speedMult;
-          const curDur = ORIG_SIT_TIMELINE[celState.sitStep].dur;
-          if (celState.sitElapsedMs >= curDur) {
-            celState.sitElapsedMs -= curDur;
-            celState.sitStep = (celState.sitStep + 1) % ORIG_SIT_TIMELINE.length;
-          }
-          const f = CEL_FRAMES.orig_sit[ORIG_SIT_TIMELINE[celState.sitStep].idx];
-          if (f && f.complete && f.naturalWidth > 0) {
-            return { img: f, mode: 'sit', isSeated: true };
-          }
-        }
-      }
-      return null;
-    }
-
-    // Dual-leg + full upper-body Live2D-style articulated joint states!
+    // Dual-leg + 60 FPS Live2D continuous physics states!
     const legs = {
       L: { hip: 0, knee: 0, lift: 0, shiftX: 0, scaleY: 1 },
       R: { hip: 0, knee: 0, lift: 0, shiftX: 0, scaleY: 1 },
@@ -409,11 +770,16 @@
     };
 
     const joints = {
-      armL: 0,
-      armR: 0,
-      tail: 0,
+      headTilt: 0,
+      lookX: 0,
+      lookY: 0,
       ahoge: 0,
       ahogeV: 0,
+      earL: 0,
+      earR: 0,
+      earTimer: 3.2,
+      earActive: 0, // 0=none, 1=left, 2=right
+      earPhase: 0,
       blink: 0,
       blinkTimer: 2.6,
       blinkPhase: 0,
@@ -1105,9 +1471,10 @@
         !pet.isCommanded &&
         pet.state === 'idle' &&
         joints.blinkPhase === 0 &&
+        joints.earActive === 0 &&
         particles.length === 0;
 
-      if (quietGameStandby && now - lastRenderTime < 66) {
+      if (quietGameStandby && now - lastRenderTime < 33) {
         requestAnimationFrame(tick);
         return;
       }
@@ -1550,21 +1917,7 @@
 
     function updateJointKinematics(now, dt) {
       const key = getCurrentSpriteKey();
-      const rig = getCurrentRig();
-
-      // Smooth organic pose-transition squash cushion + ahoge spring kick (eliminates abrupt frame snaps!)
-      if (joints.lastSpriteKey && joints.lastSpriteKey !== key) {
-        if (!isDragging && pet.state !== 'airborne') {
-          impulseSquash(1.045, 0.955, 0);
-        }
-        joints.ahogeV += (Math.random() < 0.5 ? 1 : -1) * 1.9;
-      }
-      joints.lastSpriteKey = key;
-
-      // Asymmetric organic breathing (faster inhale, gentler prolonged exhale — never robotic sine!)
-      const breathWave = Math.sin(now * 0.0024) + 0.28 * Math.sin(now * 0.0048 - 0.6);
       const quietGame = isGameMode() && !isHovered && !isTalking && !isAiBusy && !isDragging;
-      const isWalking = pet.state === 'stroll' || pet.state === 'game_micro_stroll' || pet.state === 'approach' || pet.state === 'dash_run';
       const isHappyBeat =
         pet.state === 'music' ||
         pet.state === 'celebrate' ||
@@ -1575,78 +1928,65 @@
         key === 'original_happy' ||
         key === 'happy';
 
-      // 1. ARMS: Expressive visible waving, contra-lateral walking swing, peace-sign wave, thoughtful cheek-tap!
-      let tArmL = 0, tArmR = 0;
-      if (isDragging) {
-        tArmL = Math.sin(now * 0.017) * 0.22;
-        tArmR = -Math.sin(now * 0.017 + 0.55) * 0.22;
-      } else if (isWalking && rig?.meta?.isSide) {
-        // TRUE OPPOSITE-PHASE HUMAN WALKING ARM SWING locked to stride!
-        const isDash = pet.state === 'dash_run';
-        const swingAmp = isDash ? 0.42 : (pet.state === 'game_micro_stroll' ? 0.20 : 0.32);
-        tArmL = -Math.sin(pet.walkPhase) * swingAmp;
-        tArmR = Math.sin(pet.walkPhase) * swingAmp;
-      } else if (key === 'original_happy') {
-        // Raised right peace-sign hand waves cheerfully left-right + left cheering hand bounces out-of-phase!
-        const wv = now * (pet.state === 'music' ? 0.0095 : 0.0115);
-        tArmR = Math.sin(wv) * 0.28;
-        tArmL = Math.sin(wv - 0.9) * 0.20;
-      } else if (key === 'happy') {
-        // Chibi raised cheering hands wave joyfully in the air!
-        const wv = now * 0.011;
-        tArmL = Math.sin(wv) * 0.30;
-        tArmR = -Math.sin(wv + 0.75) * 0.30;
-      } else if (key === 'original_think' || key === 'thinking') {
-        // Thoughtful rhythmic finger-tap near cheek + visible counter-sway on other arm
-        tArmL = Math.sin(now * 0.0062) * 0.12;
-        tArmR = -breathWave * 0.12;
-      } else if (isTalking) {
-        // Expressive staggered hand gestures while speaking!
-        tArmL = Math.sin(now * 0.009) * 0.22 + breathWave * 0.06;
-        tArmR = -Math.sin(now * 0.009 + 0.85) * 0.22 - breathWave * 0.06;
-      } else if (isHappyBeat) {
-        const beat = now * 0.0076;
-        tArmL = Math.sin(beat) * 0.26;
-        tArmR = -Math.sin(beat + 0.6) * 0.26;
-      } else {
-        // Clearly visible, lively Q-bouncy staggered hand sway (welcomes cursor on hover!)
-        const hoverLift = isHovered ? 0.15 : 0;
-        const amp = quietGame ? 0.05 : 0.14;
-        tArmL = breathWave * amp + Math.sin(now * 0.0024 - 0.5) * (amp * 0.85) - hoverLift;
-        tArmR = -breathWave * amp + Math.sin(now * 0.0024 + 1.1) * (amp * 0.85) + hoverLift;
+      // Smooth organic pose-transition elastic cushion + ahoge bounce
+      if (joints.lastSpriteKey && joints.lastSpriteKey !== key) {
+        if (!isDragging && pet.state !== 'airborne') {
+          impulseSquash(1.045, 0.955, 0);
+        }
+        joints.ahogeV += (Math.random() < 0.5 ? 1 : -1) * 2.0;
       }
+      joints.lastSpriteKey = key;
 
-      // 2. CAT TAIL: Expressive feline wagging (lazy sweep -> happy wag -> nervous flick!)
-      let tTail = 0;
-      if (isDragging) {
-        tTail = Math.sin(now * 0.018) * 0.32;
-      } else if (isWalking) {
-        tTail = Math.sin(pet.walkPhase * 0.5) * 0.26;
-      } else if (isHappyBeat || isTalking || isHovered) {
-        tTail = Math.sin(now * 0.009) * 0.32 + Math.sin(now * 0.018) * 0.06;
-      } else {
-        tTail = Math.sin(now * 0.0026) * (quietGame ? 0.12 : 0.26) + Math.sin(now * 0.0052) * 0.05;
+      // 1. Live2D 2.5D Mouse Gaze & Lagged Head Tilt (true spine S-bend!)
+      const targetHeadTilt = pet.tilt * 0.55 + Math.sin(now * 0.0019 - 0.55) * (quietGame ? 0.015 : 0.038);
+      joints.headTilt += (targetHeadTilt - joints.headTilt) * Math.min(1, dt * 6.5);
+
+      let targetLookX = 0, targetLookY = 0;
+      if (!quietGame && !isDragging && now - mouse.lastMoveTime < 3500) {
+        const dxM = (mouse.x - pet.x) / 360;
+        const dyM = (mouse.y - (pet.y - pet.baseH * 0.72)) / 360;
+        targetLookX = Math.max(-1, Math.min(1, dxM)) * 0.014 * Math.sign(pet.facingScaleX || 1);
+        targetLookY = Math.max(-1, Math.min(1, dyM)) * 0.009;
       }
+      joints.lookX += (targetLookX - joints.lookX) * Math.min(1, dt * 6.5);
+      joints.lookY += (targetLookY - joints.lookY) * Math.min(1, dt * 6.5);
 
-      const jDamp = Math.min(1, dt * 13);
-      joints.armL += (tArmL - joints.armL) * jDamp;
-      joints.armR += (tArmR - joints.armR) * jDamp;
-      joints.tail += (tTail - joints.tail) * Math.min(1, dt * 10);
-
-      // 3. AHOGE (呆毛): True 2nd-order spring physics with secondary inertia lag!
+      // 2. Spring-Physics Bouncy Ahoge (呆毛)
       const ahogeTarget =
-        -pet.tilt * 1.45 -
+        -pet.tilt * 1.4 -
         pet.vx * 0.0008 +
-        (isHappyBeat || isHovered || isTalking ? Math.sin(now * 0.009) * 0.13 : Math.sin(now * 0.0026 - 0.9) * 0.07);
-      joints.ahogeV += ((ahogeTarget - joints.ahoge) * 145 - joints.ahogeV * 9.2) * dt;
+        (isHappyBeat || isHovered || isTalking ? Math.sin(now * 0.0085) * 0.16 : Math.sin(now * 0.0024 - 0.8) * 0.08);
+      joints.ahogeV += ((ahogeTarget - joints.ahoge) * 145 - joints.ahogeV * 9.0) * dt;
       joints.ahoge = Math.max(-0.42, Math.min(0.42, joints.ahoge + joints.ahogeV * dt));
 
-      // 4. NATURAL RANDOMIZED BLINKING (2.3s ~ 5.6s + 22% organic double-blink + fast close / gentle open!)
+      // 3. Organic 60 FPS Single-Ear Cat Twitches (every 3.2~7.5s, plus cute perk on hover!)
+      if (joints.earActive > 0) {
+        joints.earPhase += dt / 0.26;
+        if (joints.earPhase >= 1) {
+          joints.earActive = 0;
+          joints.earPhase = 0;
+          joints.earL = 0;
+          joints.earR = 0;
+          joints.earTimer = 3.2 + Math.random() * 4.4;
+        } else {
+          const flick = Math.sin(joints.earPhase * Math.PI) * Math.sin(joints.earPhase * Math.PI * 2.1);
+          joints.earL = joints.earActive === 1 ? flick : 0;
+          joints.earR = joints.earActive === 2 ? flick : 0;
+        }
+      } else {
+        joints.earTimer -= dt;
+        if (joints.earTimer <= 0 && !quietGame) {
+          joints.earActive = Math.random() < 0.5 ? 1 : 2;
+          joints.earPhase = 0.001;
+        }
+      }
+
+      // 4. Natural 60 FPS Randomized Blinking (2.3s ~ 5.6s + 22% organic double-blink!)
       if (key === 'original_sleep' || pet.state === 'sleepy' || pet.state === 'goodnight_nap') {
         joints.blink = 0;
         joints.blinkPhase = 0;
       } else if (joints.blinkPhase > 0) {
-        joints.blinkPhase += dt / 0.16; // ~160ms total crisp natural blink
+        joints.blinkPhase += dt / 0.16;
         if (joints.blinkPhase >= 1) {
           joints.blinkPhase = 0;
           joints.blink = 0;
@@ -1672,67 +2012,75 @@
         }
       }
 
-      // 5. LIVE TALKING MOUTH SYNC (synced to broadcast or Web Speech TTS!)
+      // 5. Live 60 FPS Talking Mouth Sync
       const ttsSpeaking = 'speechSynthesis' in window && window.speechSynthesis.speaking;
       const shouldSpeakMouth = (isTalking || ttsSpeaking) && key !== 'original_sleep';
       const targetMouth = shouldSpeakMouth
-        ? Math.max(0, 0.32 + 0.68 * Math.abs(Math.sin(now * 0.020) * Math.cos(now * 0.0085 + 0.7)))
+        ? Math.max(0, 0.30 + 0.70 * Math.abs(Math.sin(now * 0.019) * Math.cos(now * 0.008 + 0.7)))
         : 0;
       joints.mouthOpen += (targetMouth - joints.mouthOpen) * Math.min(1, dt * 22);
     }
 
-    function drawPivotedPart(partImg, drawW, drawH, pivotCfg, angle, offsetX, offsetY) {
-      if (!partImg || !partImg.complete || partImg.naturalWidth === 0 || !pivotCfg) return;
-      const px = offsetX + drawW * pivotCfg.px;
-      const py = offsetY + drawH * pivotCfg.py;
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(angle);
-      ctx.drawImage(partImg, offsetX - px, offsetY - py, drawW, drawH);
-      ctx.restore();
-    }
+    function drawFaceExpressions(meta, drawW, drawH, deformParams) {
+      const originX = -drawW / 2;
+      const originY = -drawH;
+      const showSquint = pet.state === 'pout_stomp' || (isDragging && Math.sin(performance.now() * 0.006) > 0.35);
+      const showJoyArc = !showSquint && (pet.state === 'celebrate' || pet.state === 'affection_spin') && Math.sin(performance.now() * 0.008) > 0.2;
 
-    function drawFaceExpressions(meta, drawW, drawH, offsetX, offsetY) {
-      // A. Crisp natural blinking upper eyelid + curved anime eyelash arc
-      if (joints.blink > 0.06 && Array.isArray(meta.eyes)) {
-        const b = joints.blink;
+      // A. Crisp 60 FPS blinking / "><" / "^ ^" locked pixel-accurately via evalLive2DDeform!
+      if ((joints.blink > 0.06 || showSquint || showJoyArc) && Array.isArray(meta.eyes)) {
+        const b = (showSquint || showJoyArc) ? 1.0 : joints.blink;
         ctx.save();
         ctx.shadowBlur = 0;
         ctx.shadowColor = 'transparent';
-        for (const e of meta.eyes) {
-          const ex = offsetX + drawW * e.cx;
-          const ey = offsetY + drawH * e.cy;
+        for (let ei = 0; ei < meta.eyes.length; ei++) {
+          const e = meta.eyes[ei];
+          const off = evalLive2DDeform(e.cx, e.cy, meta, deformParams);
+          const ex = originX + (e.cx + off.dx) * drawW;
+          const ey = originY + (e.cy + off.dy) * drawH;
           const rx = drawW * e.rx;
           const ry = drawH * e.ry;
           const lidBottom = (ey - ry) + (2 * ry * b);
 
-          // Soft skin-colored upper eyelid covering the eye cleanly from top down
           ctx.save();
           ctx.beginPath();
-          ctx.ellipse(ex, ey, rx * 1.08, ry * 1.12, 0, 0, Math.PI * 2);
+          ctx.ellipse(ex, ey, rx * 1.12, ry * 1.16, 0, 0, Math.PI * 2);
           ctx.clip();
           ctx.fillStyle = meta.skin || '#fde6dc';
-          ctx.fillRect(ex - rx * 1.25, ey - ry * 1.3, rx * 2.5, (lidBottom - (ey - ry * 1.3)) + 1);
+          ctx.fillRect(ex - rx * 1.3, ey - ry * 1.3, rx * 2.6, (lidBottom - (ey - ry * 1.3)) + 1.5);
           ctx.restore();
 
-          // Crisp anime dark-purple curved eyelash edge descending smoothly with the eyelid!
           ctx.strokeStyle = '#3a2956';
-          ctx.lineWidth = Math.max(1.4, drawW * 0.011);
+          ctx.lineWidth = Math.max(1.5, drawW * 0.012);
           ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
           ctx.beginPath();
-          const curveSag = b > 0.72 ? -ry * 0.25 : ry * 0.12;
-          ctx.moveTo(ex - rx * 0.96, lidBottom);
-          ctx.quadraticCurveTo(ex, lidBottom + curveSag, ex + rx * 0.96, lidBottom);
+          if (showSquint) {
+            // Iconic Gemini-neko "><" cute squint!
+            const dir = ei === 0 ? 1 : -1;
+            ctx.moveTo(ex - dir * rx * 0.72, ey - ry * 0.55);
+            ctx.lineTo(ex + dir * rx * 0.55, ey);
+            ctx.lineTo(ex - dir * rx * 0.72, ey + ry * 0.55);
+          } else if (showJoyArc) {
+            // Cute curved "^ ^" joyful laughing eyes!
+            ctx.moveTo(ex - rx * 0.88, ey + ry * 0.25);
+            ctx.quadraticCurveTo(ex, ey - ry * 0.85, ex + rx * 0.88, ey + ry * 0.25);
+          } else {
+            const curveSag = b > 0.72 ? -ry * 0.24 : ry * 0.12;
+            ctx.moveTo(ex - rx * 0.96, lidBottom);
+            ctx.quadraticCurveTo(ex, lidBottom + curveSag, ex + rx * 0.96, lidBottom);
+          }
           ctx.stroke();
         }
         ctx.restore();
       }
 
-      // B. Subtle crisp talking vowel mouth when broadcasting or speaking TTS
+      // B. Subtle 60 FPS talking vowel mouth locked directly to moving face!
       if (joints.mouthOpen > 0.14 && meta.mouth) {
         const m = meta.mouth;
-        const mx = offsetX + drawW * m.cx;
-        const my = offsetY + drawH * m.cy;
+        const off = evalLive2DDeform(m.cx, m.cy, meta, deformParams);
+        const mx = originX + (m.cx + off.dx) * drawW;
+        const my = originY + (m.cy + off.dy) * drawH;
         const r = drawW * m.r;
         const openH = r * (0.35 + joints.mouthOpen * 0.72);
         const openW = r * (0.78 + joints.mouthOpen * 0.24);
@@ -1875,55 +2223,23 @@
         pet.state !== 'affection_spin' &&
         pet.state !== 'float_magic';
 
-      const cel = getActiveCelFrame(now);
-      const rig = cel ? null : getCurrentRig();
+      const rig = getCurrentRig();
       const spriteKey = getCurrentSpriteKey();
       const isSleepPose = spriteKey === 'original_sleep';
       const effectiveH = isSleepPose ? h * 0.56 : h;
+      const tSec = now * 0.001;
+      const breathWave = Math.sin(tSec * 2.4) + 0.28 * Math.sin(tSec * 4.8 - 0.6);
+      const isLively =
+        pet.state === 'music' ||
+        pet.state === 'celebrate' ||
+        pet.state === 'greet_wave' ||
+        pet.state === 'hungry_hop' ||
+        pet.state === 'affection_spin' ||
+        pet.state === 'comfort_hug' ||
+        isTalking ||
+        isHovered;
 
-      if (cel) {
-        // TRUE HAND-DRAWN CEL-ANIMATION FRAME RENDERER (zero paper-puppet stiffness!)
-        const frameImg = cel.img;
-        const aspect = frameImg.naturalWidth / frameImg.naturalHeight;
-        // Keep compact adorable proportion when showing 4-frame "><" drag/poke sheet in chibi mode
-        const drawH = (cel.mode === 'drag' && (appState?.config?.pet?.form || 'chibi') === 'chibi') ? h * 1.12 : h;
-        const drawW = drawH * aspect;
-        const breathWave = Math.sin(now * 0.0024) + 0.26 * Math.sin(now * 0.0048 - 0.6);
-
-        ctx.save();
-        if (quietDim) ctx.globalAlpha = 0.90;
-        ctx.translate(drawFeetX, drawFeetY);
-        if (cel.mode === 'drag') {
-          ctx.rotate(pet.tilt);
-        }
-        const celSX = pet.facingScaleX * pet.scaleX * (cel.mode === 'walk' ? 1 : 1 + breathWave * 0.007);
-        const celSY = pet.scaleY * (cel.mode === 'walk' ? 1 : 1 - breathWave * 0.006);
-        ctx.scale(celSX, celSY);
-
-        // Delicate glowing starlight seat ledge behind her knees when sitting!
-        if (cel.isSeated) {
-          const seatY = -drawH + drawH * 0.625;
-          ctx.save();
-          const grad = ctx.createLinearGradient(-drawW * 0.48, seatY, drawW * 0.48, seatY);
-          grad.addColorStop(0, 'rgba(167, 139, 250, 0)');
-          grad.addColorStop(0.22, pet.isFloating ? 'rgba(167, 139, 250, 0.42)' : 'rgba(167, 139, 250, 0.24)');
-          grad.addColorStop(0.5, pet.isFloating ? 'rgba(232, 121, 249, 0.56)' : 'rgba(196, 181, 253, 0.34)');
-          grad.addColorStop(0.78, pet.isFloating ? 'rgba(167, 139, 250, 0.42)' : 'rgba(167, 139, 250, 0.24)');
-          grad.addColorStop(1, 'rgba(167, 139, 250, 0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.ellipse(0, seatY + 2, drawW * 0.44, pet.isFloating ? 6.5 : 4.5, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
-
-        ctx.shadowColor = isHovered ? 'rgba(139, 92, 246, 0.35)' : 'rgba(28, 16, 64, 0.22)';
-        ctx.shadowBlur = isHovered ? 7 : 3;
-        ctx.shadowOffsetY = 2;
-
-        ctx.drawImage(frameImg, -drawW / 2, -drawH, drawW, drawH);
-        ctx.restore();
-      } else if (rig) {
+      if (rig) {
         const bodyImg = rig.body;
         const aspect = bodyImg.naturalWidth / bodyImg.naturalHeight;
         const drawH = h;
@@ -1952,12 +2268,11 @@
           ctx.restore();
         }
 
-        // Crisp subtle drop shadow (no heavy blur haze!)
         ctx.shadowColor = isHovered ? 'rgba(139, 92, 246, 0.35)' : 'rgba(28, 16, 64, 0.22)';
         ctx.shadowBlur = isHovered ? 7 : 3;
         ctx.shadowOffsetY = 2;
 
-        // 1) Draw back leg first, then front leg (planted flat on ground when standing, dangling freely from knees when seated!)
+        // 1) Draw 60 FPS articulated legs cleanly below skirt / knees (feet planted flat when standing!)
         if (rig.meta.isSide) {
           drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, plantedFeet);
           drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, plantedFeet);
@@ -1969,49 +2284,42 @@
           drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, plantedFeet);
         }
 
-        // 2) Draw articulated upper body (tail behind -> torso -> live blink & mouth -> arms -> bouncy ahoge!)
-        const hipCenterX = -drawW / 2 + drawW * ((rig.meta.hipLXRatio + rig.meta.hipRXRatio) * 0.5);
-        const hipY = -drawH + drawH * rig.meta.hipYRatio;
-        const breathWave = Math.sin(now * 0.0024) + 0.28 * Math.sin(now * 0.0048 - 0.6);
-        const breatheSX = 1 + breathWave * 0.0075;
-        const breatheSY = 1 - breathWave * 0.0055;
-        const bodyOX = -drawW / 2 - hipCenterX;
-        const bodyOY = -drawH - hipY;
+        // 2) Render INTACT HD upper body via 60 FPS GPU WebGL Live2D ArtMesh!
+        //    (Continuous smooth S-bend spine, 2-stage curved hands, flowing silk hair, S-wave tail, ear twitches, spring ahoge!)
+        const deformParams = {
+          time: tSec,
+          aspect,
+          sway: wholeBodyTilt ? 0 : (torsoSway * (rig.meta.isSeated ? 0.34 : 0.48)),
+          bobV: (legs.torsoBobY / Math.max(1, drawH)) * (rig.meta.isSeated ? 0.45 : 0.85),
+          headTilt: wholeBodyTilt ? 0 : joints.headTilt,
+          lookX: joints.lookX,
+          lookY: joints.lookY,
+          breath: breathWave,
+          armCalmAmp: quietDim ? 0.008 : (isLively ? 0.022 : 0.014),
+          walkPhase: pet.walkPhase,
+          walkSwingAmp: pet.state === 'dash_run' ? 1.25 : (pet.state === 'game_micro_stroll' ? 0.55 : 0.88),
+          hairAmp: quietDim ? 0.010 : (isLively ? 0.024 : 0.016),
+          hairLagX: Math.max(-0.08, Math.min(0.08, pet.hairLag * 0.14 - pet.vx * 0.00018)),
+          tailFreq: isDragging ? 14.0 : (isLively ? 6.2 : 2.3),
+          tailAmp: isDragging ? 0.060 : (quietDim ? 0.020 : (isLively ? 0.052 : 0.036)),
+          earL: joints.earL,
+          earR: joints.earR,
+          ahoge: joints.ahoge,
+        };
 
-        ctx.save();
-        ctx.translate(hipCenterX + (rig.meta.isSeated ? 0 : legs.torsoShiftX), hipY + (rig.meta.isSeated ? legs.torsoBobY * 0.25 : legs.torsoBobY));
-        ctx.rotate(rig.meta.isSeated ? torsoSway * 0.58 : torsoSway);
-        ctx.scale(breatheSX, breatheSY);
-
-        // 2a. Fluffy cat tail behind torso
-        drawPivotedPart(rig.tail, drawW, drawH, rig.meta.tail, joints.tail, bodyOX, bodyOY);
-
-        // 2b. On 90-deg side profiles, draw far arm (armR) cleanly BEHIND chest!
-        if (rig.meta.isSide) {
-          drawPivotedPart(rig.armR, drawW, drawH, rig.meta.armR, joints.armR, bodyOX, bodyOY);
+        const glRes = renderMeshToGLCanvas(bodyImg, drawW, drawH, rig.meta, deformParams);
+        if (glRes) {
+          ctx.drawImage(glCanvas, -drawW / 2 - glRes.padX, -drawH - glRes.padY, glRes.totalW, glRes.totalH);
+        } else {
+          ctx.drawImage(bodyImg, -drawW / 2, -drawH, drawW, drawH);
         }
 
-        // 2c. Main crisp HD torso
-        ctx.drawImage(bodyImg, bodyOX, bodyOY, drawW, drawH);
-
-        // 2d. Pixel-accurate natural blinking & talking mouth synced cleanly to face
-        drawFaceExpressions(rig.meta, drawW, drawH, bodyOX, bodyOY);
-
-        // 2e. Articulated arms & hands (zero inner shadow seam at shoulder joint!)
-        ctx.shadowBlur = 0;
-        ctx.shadowColor = 'transparent';
-        drawPivotedPart(rig.armL, drawW, drawH, rig.meta.armL, joints.armL, bodyOX, bodyOY);
-        if (!rig.meta.isSide) {
-          drawPivotedPart(rig.armR, drawW, drawH, rig.meta.armR, joints.armR, bodyOX, bodyOY);
-        }
-
-        // 2f. Spring-physics bouncy ahoge (呆毛) on crown!
-        drawPivotedPart(rig.ahoge, drawW, drawH, rig.meta.ahoge, joints.ahoge, bodyOX, bodyOY);
-        ctx.restore();
+        // 3) Pixel-locked 60 FPS face expressions (blinking, talking mouth, ^ ^ joy smile, >< cute squint!)
+        drawFaceExpressions(rig.meta, drawW, drawH, deformParams);
 
         ctx.restore();
       } else if (img && img.complete && img.naturalWidth > 0) {
-        // Crisp single-pass HD renderer (used for cozy desk-nap orig_sleep pose + custom user-uploaded skins)
+        // Cozy 60 FPS WebGL desk-nap breathing & flowing hair/tail (or crisp custom user-uploaded skin)
         const aspect = img.naturalWidth / img.naturalHeight;
         const drawH = effectiveH;
         const drawW = drawH * aspect;
@@ -2019,20 +2327,43 @@
         ctx.save();
         if (quietDim) ctx.globalAlpha = 0.90;
         ctx.translate(drawFeetX, drawFeetY);
-        if (isSleepPose) {
-          // Gentle peaceful breathing rise-and-fall anchored flat to the bottom edge
-          const napBreathe = Math.sin(now * 0.0022);
-          ctx.scale(pet.facingScaleX * (1 - napBreathe * 0.010), 1 + napBreathe * 0.024);
-        } else {
-          ctx.rotate(pet.tilt);
-          ctx.scale(pet.facingScaleX * pet.scaleX, pet.scaleY);
-        }
+        ctx.scale(pet.facingScaleX * (isSleepPose ? 1 : pet.scaleX), isSleepPose ? 1 : pet.scaleY);
 
         ctx.shadowColor = isHovered ? 'rgba(139, 92, 246, 0.35)' : 'rgba(28, 16, 64, 0.22)';
         ctx.shadowBlur = isHovered ? 7 : 3;
         ctx.shadowOffsetY = 2;
 
-        ctx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
+        if (isSleepPose) {
+          const sleepParams = {
+            time: tSec,
+            aspect,
+            sway: 0,
+            bobV: 0,
+            headTilt: Math.sin(tSec * 1.4) * 0.012,
+            lookX: 0,
+            lookY: 0,
+            breath: Math.sin(tSec * 1.7) * 1.65,
+            armCalmAmp: 0,
+            walkPhase: 0,
+            walkSwingAmp: 0,
+            hairAmp: 0.012,
+            hairLagX: 0,
+            tailFreq: 1.5,
+            tailAmp: 0.025,
+            earL: joints.earL * 0.6,
+            earR: joints.earR * 0.6,
+            ahoge: Math.sin(tSec * 1.7) * 0.08,
+          };
+          const glRes = renderMeshToGLCanvas(img, drawW, drawH, RIG_META.orig_sleep_meta, sleepParams);
+          if (glRes) {
+            ctx.drawImage(glCanvas, -drawW / 2 - glRes.padX, -drawH - glRes.padY, glRes.totalW, glRes.totalH);
+          } else {
+            ctx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
+          }
+        } else {
+          ctx.rotate(pet.tilt);
+          ctx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
+        }
         ctx.restore();
       }
 
