@@ -231,9 +231,23 @@
       const fsSrc = `
         precision highp float;
         uniform sampler2D u_tex;
+        uniform vec2 u_texel;
         varying vec2 v_uv;
         void main() {
-          gl_FragColor = texture2D(u_tex, v_uv);
+          vec4 c = texture2D(u_tex, v_uv);
+          if (c.a < 0.01) {
+            gl_FragColor = vec4(0.0);
+            return;
+          }
+          // Alpha-safe subtle Contrast-Adaptive Sharpening -> razor-sharp anime lineart with ZERO haze/halos!
+          vec4 n = texture2D(u_tex, v_uv + vec2(0.0, -u_texel.y));
+          vec4 s = texture2D(u_tex, v_uv + vec2(0.0,  u_texel.y));
+          vec4 e = texture2D(u_tex, v_uv + vec2( u_texel.x, 0.0));
+          vec4 w = texture2D(u_tex, v_uv + vec2(-u_texel.x, 0.0));
+          float minA = min(c.a, min(min(n.a, s.a), min(e.a, w.a)));
+          float k = 0.28 * smoothstep(0.30, 0.85, minA);
+          vec3 sharpRgb = clamp(c.rgb * (1.0 + 4.0 * k) - (n.rgb + s.rgb + e.rgb + w.rgb) * k, 0.0, c.a);
+          gl_FragColor = vec4(sharpRgb, c.a);
         }
       `;
       function compile(type, src) {
@@ -296,6 +310,7 @@
       const aPos = gl.getAttribLocation(prog, 'a_pos');
       const aUv = gl.getAttribLocation(prog, 'a_uv');
       const uTex = gl.getUniformLocation(prog, 'u_tex');
+      const uTexel = gl.getUniformLocation(prog, 'u_texel');
 
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -311,18 +326,14 @@
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        // Disable mipmaps so crisp 2D anime lineart NEVER gets trilinearly blurred/foggy!
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-        if (isGL2) {
-          gl.generateMipmap(gl.TEXTURE_2D);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        } else {
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        }
         texCache.set(img, tex);
         return tex;
       }
 
-      return { prog, posBuf, uvBuf, idxBuf, posData, uvData, aPos, aUv, uTex, indexCount: indices.length, getTexture };
+      return { prog, posBuf, uvBuf, idxBuf, posData, uvData, aPos, aUv, uTex, uTexel, indexCount: indices.length, getTexture };
     })();
 
     function clamp01(x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
@@ -363,62 +374,53 @@
         dy += (rotDy + p.lookY) * hW;
       }
 
-      // 3. Asymmetric Ribcage Breathing (expands chest softly outward & upward — NOT elevator scaling!)
+      // 3. Realistic Human Ribcage Breathing (calm subtle vertical chest rise ONLY — ZERO rubber balloon expansion!)
       const chest = meta.chest;
       if (chest) {
         const cd = Math.hypot((u - chest.cx) / chest.rx, (v - chest.cy) / chest.ry);
-        const cW = Math.exp(-cd * cd * 1.45) * (1 - hW * 0.85);
-        dx += (u - chest.cx) * p.breath * 0.026 * cW;
-        dy += -p.breath * 0.0075 * cW;
+        const cW = Math.exp(-cd * cd * 1.6) * (1 - hW * 0.90);
+        dy += -p.breath * 0.0042 * cW;
       }
 
-      // 4. Continuous 2-Stage Natural Arms & Hands (shoulder->elbow->wrist phase lag, ZERO torn cutouts!)
+      // 4. Anatomically Firm, Poised Human Arms & Hands (subtle natural motion, ZERO rubber taffy warping!)
       if (meta.arms) {
         for (const a of meta.arms) {
           const rx = a.rx || 0.10;
           const ry = a.ry || 0.12;
           const d = Math.hypot((u - a.cx) / rx, (v - a.cy) / ry);
-          const mask = smoothstep(1.32, 0.42, d) * (1 - hW * 0.92);
+          const mask = smoothstep(1.25, 0.45, d) * (1 - hW * 0.95);
           if (mask < 0.002) continue;
 
-          // Distance progress along arm from elbow/shoulder pivot toward hand tip (0 at pivot -> 1 at hand)
           const vx = a.tx - a.px;
           const vy = a.ty - a.py;
           const lenSq = vx * vx + vy * vy + 1e-6;
           const prog = clamp01(((u - a.px) * vx + (v - a.py) * vy) / lenSq);
-          const bend = Math.pow(prog, 1.42);
-          const phaseOff = a.side < 0 ? 0 : 0.85;
+          const bend = Math.pow(prog, 1.45);
+          const phaseOff = a.side < 0 ? 0 : 0.7;
 
           if (a.mode === 'peace_wave') {
-            // Silky 60 FPS Japanese anime peace-sign wave: elbow leads, wrist & fingers follow 0.14s behind!
-            const w = Math.sin(p.time * 5.2 - prog * 0.72);
-            dx += w * bend * 0.056 * mask;
-            dy += -Math.abs(w) * bend * 0.011 * mask;
+            // Poised, natural human hand wave at calm cadence
+            const w = Math.sin(p.time * 3.5 - prog * 0.45);
+            dx += w * bend * 0.026 * mask;
+            dy += -Math.abs(w) * bend * 0.005 * mask;
           } else if (a.mode === 'cheer') {
-            const w = Math.sin(p.time * 5.2 - phaseOff - prog * 0.55);
-            const c = Math.cos(p.time * 5.2 - phaseOff);
-            dx += c * a.side * bend * 0.022 * mask;
-            dy += -w * bend * 0.024 * mask;
+            const w = Math.sin(p.time * 3.6 - phaseOff);
+            dy += -w * bend * 0.011 * mask;
+            dx += Math.cos(p.time * 3.6 - phaseOff) * a.side * bend * 0.008 * mask;
           } else if (a.mode === 'paw_flutter') {
-            const w = Math.sin(p.time * 12.5 + phaseOff * 2.2 - prog * 0.5);
-            dx += Math.cos(p.time * 12.5 + phaseOff) * a.side * bend * 0.014 * mask;
-            dy += w * bend * 0.020 * mask;
+            const w = Math.sin(p.time * 8.5 + phaseOff * 2.0);
+            dy += w * bend * 0.009 * mask;
           } else if (a.mode === 'walk_swing') {
-            // Opposite-phase continuous arm swing cleanly locked to walkPhase!
             const sw = Math.sin(p.walkPhase) * a.side * p.walkSwingAmp;
-            dx += sw * bend * 0.048 * mask;
-            dy += -Math.abs(sw) * bend * 0.014 * mask;
+            dx += sw * bend * 0.022 * mask;
+            dy += -Math.abs(sw) * bend * 0.006 * mask;
           } else if (a.mode === 'think_tap') {
-            const w = Math.sin(p.time * 3.4 - prog * 0.4);
-            dy += w * bend * 0.008 * mask;
-            dx += Math.cos(p.time * 3.4) * bend * 0.004 * mask;
+            const w = Math.sin(p.time * 2.2);
+            dy += w * bend * 0.004 * mask;
           } else {
-            // Soft curved breathing shoulder-to-wrist arc (never wooden, never creepy!)
-            const w = Math.sin(p.time * 2.35 - 0.65 - phaseOff - prog * 0.5);
-            const c = Math.cos(p.time * 1.85 - phaseOff);
-            const amp = p.armCalmAmp;
-            dx += c * a.side * bend * amp * 0.75 * mask;
-            dy += w * bend * amp * mask;
+            // Barely-perceptible natural human breathing settle on shoulders/hands
+            const w = Math.sin(p.time * 1.55 - 0.5 - phaseOff);
+            dy += w * bend * p.armCalmAmp * mask;
           }
         }
       }
@@ -485,8 +487,8 @@
       if (meta.ahoge) {
         const ad = Math.hypot((u - meta.ahoge.cx) / meta.ahoge.rx, (v - meta.ahoge.cy) / meta.ahoge.ry);
         const aW = Math.exp(-ad * ad * 2.1) * smoothstep(meta.ahoge.baseV, meta.ahoge.baseV - 0.06, v);
-        dx += p.ahoge * 0.042 * aW;
-        dy += Math.abs(p.ahoge) * 0.010 * aW;
+        dx += p.ahoge * 0.022 * aW;
+        dy += Math.abs(p.ahoge) * 0.005 * aW;
       }
 
       return { dx, dy };
@@ -498,8 +500,10 @@
       const padY = drawH * MESH_PAD;
       const totalW = drawW + padX * 2;
       const totalH = drawH + padY * 2;
-      const bufW = Math.max(2, Math.round(totalW * dpr));
-      const bufH = Math.max(2, Math.round(totalH * dpr));
+      // 2x supersampled WebGL target + CAS sharpening -> razor-sharp crystal clarity!
+      const ss = Math.max(2, dpr);
+      const bufW = Math.max(2, Math.round(totalW * ss));
+      const bufH = Math.max(2, Math.round(totalH * ss));
       if (glCanvas.width !== bufW || glCanvas.height !== bufH) {
         glCanvas.width = bufW;
         glCanvas.height = bufH;
@@ -539,6 +543,7 @@
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, glMesh.getTexture(img));
       gl.uniform1i(glMesh.uTex, 0);
+      gl.uniform2f(glMesh.uTexel, 1.4 / img.naturalWidth, 1.4 / img.naturalHeight);
 
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glMesh.idxBuf);
       gl.drawElements(gl.TRIANGLES, glMesh.indexCount, gl.UNSIGNED_SHORT, 0);
@@ -1221,11 +1226,11 @@
       return '夜猫子时间到～别熬太晚，随时叫我哦 ✦';
     }
 
-    // Spring impulse helper (for instant organic squash/stretch feel)
+    // Poised human micro-impulse (ZERO rubber squash-and-stretch — humans have bones, not jelly!)
     function impulseSquash(sx, sy, tiltKick = 0) {
-      pet.scaleX = sx;
-      pet.scaleY = sy;
-      pet.tiltV += tiltKick;
+      pet.scaleX = 1;
+      pet.scaleY = 1;
+      pet.tiltV += tiltKick * 0.35;
     }
 
     function getPetBounds() {
@@ -1660,65 +1665,48 @@
         }
       }
 
-      // 3. Second-order spring physics for organic Squash & Stretch (never stiff!)
-      const kScale = 230;
-      const dScale = 16;
-      let targetSX = 1;
-      let targetSY = 1;
-      if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') {
-        targetSX = 1.05;
-        targetSY = 0.93 + Math.sin(now * 0.0022) * 0.025;
-      } else if (pet.state === 'hop_prep') {
-        targetSX = 1.13;
-        targetSY = 0.85;
-      } else if (pet.state === 'pout_stomp') {
-        targetSX = 1.06;
-        targetSY = 0.94 + Math.abs(Math.sin(now * 0.022)) * 0.06;
-      } else if (isTalking) {
-        targetSY = 1 + Math.sin(now * 0.014) * 0.024;
-        targetSX = 1 - Math.sin(now * 0.014) * 0.014;
-      }
-      pet.scaleVx += ((targetSX - pet.scaleX) * kScale - pet.scaleVx * dScale) * dt;
-      pet.scaleVy += ((targetSY - pet.scaleY) * kScale - pet.scaleVy * dScale) * dt;
-      pet.scaleX += pet.scaleVx * dt;
-      pet.scaleY += pet.scaleVy * dt;
+      // 3. Strict Human Volume Preservation (ZERO rubber/jelly squash-and-stretch!)
+      pet.scaleX = 1;
+      pet.scaleY = 1;
+      pet.scaleVx = 0;
+      pet.scaleVy = 0;
 
-      // 4. Second-order pendulum spring for upper-body waist sway (feet stay planted on ground!)
+      // 4. Critically-damped realistic human posture poise (NO rubbery boing overshoot!)
       let targetTilt = 0;
       if (pet.state === 'stroll' || pet.state === 'game_micro_stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
-        const lean = pet.state === 'dash_run' ? 0.06 : 0.025;
-        targetTilt = Math.sin(pet.walkPhase) * 0.028 + pet.facingTarget * lean;
+        const lean = pet.state === 'dash_run' ? 0.045 : 0.018;
+        targetTilt = Math.sin(pet.walkPhase) * 0.014 + pet.facingTarget * lean;
       } else if (pet.state === 'music') {
-        targetTilt = Math.sin(now * 0.0062) * 0.105;
+        targetTilt = Math.sin(now * 0.0038) * 0.055;
       } else if (pet.state === 'comfort_hug') {
-        targetTilt = Math.sin(now * 0.0036) * 0.075;
+        targetTilt = Math.sin(now * 0.0024) * 0.042;
       } else if (pet.state === 'pout_stomp') {
-        targetTilt = Math.sin(now * 0.018) * 0.085;
+        targetTilt = Math.sin(now * 0.011) * 0.045;
       } else if (pet.state === 'peek') {
-        targetTilt = Math.sin(now * 0.0032) * 0.10;
+        targetTilt = Math.sin(now * 0.0022) * 0.055;
       } else if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') {
-        targetTilt = Math.max(0, Math.sin(now * 0.0024)) * 0.085 - 0.02;
+        targetTilt = Math.max(0, Math.sin(now * 0.0016)) * 0.045 - 0.01;
       } else if (pet.state === 'celebrate' || pet.state === 'greet_wave' || pet.state === 'hungry_hop') {
-        targetTilt = Math.sin(now * 0.012) * 0.075;
+        targetTilt = Math.sin(now * 0.0065) * 0.040;
       } else if (isTalking) {
-        targetTilt = Math.sin(now * 0.0085) * 0.055;
+        targetTilt = Math.sin(now * 0.0042) * 0.028;
       } else if (pet.state === 'idle' && isHovered) {
-        const dxNorm = Math.max(-1, Math.min(1, (mouse.x - pet.x) / 150));
-        targetTilt = dxNorm * 0.075;
+        const dxNorm = Math.max(-1, Math.min(1, (mouse.x - pet.x) / 180));
+        targetTilt = dxNorm * 0.042;
       } else if (pet.state === 'idle' && !isGameMode()) {
-        // Lively visible upper-body sway while feet remain firmly planted on the floor
-        const isChibi = (appState?.config?.pet?.form || 'chibi') === 'chibi';
-        targetTilt = Math.sin(now * 0.0022) * (isChibi ? 0.072 : 0.036);
+        // Calm, unhurried human weight-shift every ~5.5 seconds
+        targetTilt = Math.sin(now * 0.00115) * 0.024;
       }
 
       if (!isDragging && pet.state !== 'airborne') {
-        pet.tiltV += ((targetTilt - pet.tilt) * 140 - pet.tiltV * 14) * dt;
+        // Critically damped human muscle control (zeta > 1.0 -> zero elastic overshoot!)
+        pet.tiltV += ((targetTilt - pet.tilt) * 85 - pet.tiltV * 20) * dt;
         pet.tilt += pet.tiltV * dt;
       }
 
-      // Hair / upper body spring follows tilt gently
-      const hairTarget = -pet.tilt * 0.65 - pet.vx * 0.00038;
-      pet.hairLagV += ((hairTarget - pet.hairLag) * 95 - pet.hairLagV * 9.5) * dt;
+      // Natural silk-gravity hair inertia (critically damped, zero rubber wobble)
+      const hairTarget = -pet.tilt * 0.45 - pet.vx * 0.00024;
+      pet.hairLagV += ((hairTarget - pet.hairLag) * 52 - pet.hairLagV * 15) * dt;
       pet.hairLag += pet.hairLagV * dt;
 
       // 4b. Compute harmonized legs + full upper-body arms, tail, bouncy ahoge, natural blink & talking mouth!
@@ -1748,41 +1736,39 @@
       const rigForLegs = getCurrentRig();
 
       if (rigForLegs?.meta?.isSeated) {
-        // DESKTOP-MATE SEATED DANGLING CALF SWING!
-        // Thighs & seat stay comfortably anchored; BOTH lower legs swing independently from her knees!
+        // Calm, unhurried human seated leg dangle (relaxed poise, NOT hyperactive kicking!)
         const lively =
           pet.state === 'music' ||
           pet.state === 'celebrate' ||
           pet.state === 'greet_wave' ||
           pet.state === 'hungry_hop' ||
           pet.state === 'affection_spin' ||
-          pet.state === 'comfort_hug' ||
-          isTalking;
+          pet.state === 'comfort_hug';
         const quietGame = isGameMode() && !isHovered && !isTalking && !isAiBusy;
-        const speed = lively ? 0.0064 : (quietGame ? 0.0017 : (pet.state === 'study' || pet.state === 'study_focus' ? 0.0020 : 0.0028));
-        const swingAmp = lively ? 0.17 : (quietGame ? 0.055 : (pet.state === 'study' || pet.state === 'study_focus' ? 0.07 : 0.12));
+        const speed = lively ? 0.0034 : (quietGame ? 0.0012 : (pet.state === 'study' || pet.state === 'study_focus' ? 0.0014 : 0.0018));
+        const swingAmp = lively ? 0.105 : (quietGame ? 0.035 : (pet.state === 'study' || pet.state === 'study_focus' ? 0.045 : 0.072));
         const ph = now * speed;
         const sL = Math.sin(ph);
-        const sR = Math.sin(ph + Math.PI * 0.84); // Slight organic phase offset feels genuinely alive!
+        const sR = Math.sin(ph + Math.PI * 0.86);
         tHipL = sL * swingAmp;
         tHipR = sR * swingAmp;
-        tSyL = 1 - Math.max(0, Math.cos(ph)) * (lively ? 0.055 : 0.032);
-        tSyR = 1 - Math.max(0, Math.cos(ph + Math.PI * 0.84)) * (lively ? 0.055 : 0.032);
-        tTorsoBob = lively ? -Math.abs(Math.sin(ph)) * 3.0 : -Math.sin(now * 0.0024) * 1.4;
-        tTorsoShift = pet.tilt * 6.0;
+        tSyL = 1 - Math.max(0, Math.cos(ph)) * 0.018;
+        tSyR = 1 - Math.max(0, Math.cos(ph + Math.PI * 0.86)) * 0.018;
+        tTorsoBob = -Math.sin(now * 0.00155) * 0.9;
+        tTorsoShift = 0;
       } else if (isDragging) {
-        // Cute dangling air-paddling kicks (extra lively in Original picked-up catgirl pose!)
-        const kickPhase = now * 0.0145;
+        // Natural suspended leg movement (calm realistic dangle, NOT cartoon frenzy)
+        const kickPhase = now * 0.0085;
         const sL = Math.sin(kickPhase);
         const sR = Math.sin(kickPhase + Math.PI);
-        tHipL = sL * (isTall ? 0.24 : 0.24) * (isTall ? 0.88 : 1.0);
-        tHipR = sR * (isTall ? 0.24 : 0.24) * (isTall ? 0.88 : 1.0);
-        tKneeL = (0.08 + Math.max(0, -Math.cos(kickPhase)) * 0.18) * (isTall ? 0.85 : 1.0);
-        tKneeR = -(0.08 + Math.max(0, -Math.cos(kickPhase + Math.PI)) * 0.18) * (isTall ? 0.85 : 1.0);
-        tLiftL = Math.max(0, sL) * 4.5;
-        tLiftR = Math.max(0, sR) * 4.5;
-        tSyL = 1 - Math.max(0, sL) * 0.06;
-        tSyR = 1 - Math.max(0, sR) * 0.06;
+        tHipL = sL * 0.16;
+        tHipR = sR * 0.16;
+        tKneeL = 0.05 + Math.max(0, -Math.cos(kickPhase)) * 0.12;
+        tKneeR = -(0.05 + Math.max(0, -Math.cos(kickPhase + Math.PI)) * 0.12);
+        tLiftL = Math.max(0, sL) * 2.5;
+        tLiftR = Math.max(0, sR) * 2.5;
+        tSyL = 1;
+        tSyR = 1;
       } else if (pet.state === 'stroll' || pet.state === 'game_micro_stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
         // TRUE 90-DEGREE SIDE-PROFILE BIPEDAL STRIDE!
         // In side-facing-right coords: negative hip angle = step forward (+X), positive = push back (-X),
@@ -1937,27 +1923,24 @@
       }
       joints.lastSpriteKey = key;
 
-      // 1. Live2D 2.5D Mouse Gaze & Lagged Head Tilt (true spine S-bend!)
-      const targetHeadTilt = pet.tilt * 0.55 + Math.sin(now * 0.0019 - 0.55) * (quietGame ? 0.015 : 0.038);
-      joints.headTilt += (targetHeadTilt - joints.headTilt) * Math.min(1, dt * 6.5);
+      // 1. Natural Human Gaze & Poised Head Micro-Tilt (critically damped, zero bobblehead!)
+      const targetHeadTilt = pet.tilt * 0.45 + (isTalking ? Math.sin(now * 0.0042) * 0.024 : Math.sin(now * 0.0012 - 0.6) * (quietGame ? 0.008 : 0.020));
+      joints.headTilt += (targetHeadTilt - joints.headTilt) * Math.min(1, dt * 4.8);
 
       let targetLookX = 0, targetLookY = 0;
       if (!quietGame && !isDragging && now - mouse.lastMoveTime < 3500) {
-        const dxM = (mouse.x - pet.x) / 360;
-        const dyM = (mouse.y - (pet.y - pet.baseH * 0.72)) / 360;
-        targetLookX = Math.max(-1, Math.min(1, dxM)) * 0.014 * Math.sign(pet.facingScaleX || 1);
-        targetLookY = Math.max(-1, Math.min(1, dyM)) * 0.009;
+        const dxM = (mouse.x - pet.x) / 420;
+        const dyM = (mouse.y - (pet.y - pet.baseH * 0.72)) / 420;
+        targetLookX = Math.max(-1, Math.min(1, dxM)) * 0.009 * Math.sign(pet.facingScaleX || 1);
+        targetLookY = Math.max(-1, Math.min(1, dyM)) * 0.006;
       }
-      joints.lookX += (targetLookX - joints.lookX) * Math.min(1, dt * 6.5);
-      joints.lookY += (targetLookY - joints.lookY) * Math.min(1, dt * 6.5);
+      joints.lookX += (targetLookX - joints.lookX) * Math.min(1, dt * 4.5);
+      joints.lookY += (targetLookY - joints.lookY) * Math.min(1, dt * 4.5);
 
-      // 2. Spring-Physics Bouncy Ahoge (呆毛)
-      const ahogeTarget =
-        -pet.tilt * 1.4 -
-        pet.vx * 0.0008 +
-        (isHappyBeat || isHovered || isTalking ? Math.sin(now * 0.0085) * 0.16 : Math.sin(now * 0.0024 - 0.8) * 0.08);
-      joints.ahogeV += ((ahogeTarget - joints.ahoge) * 145 - joints.ahogeV * 9.0) * dt;
-      joints.ahoge = Math.max(-0.42, Math.min(0.42, joints.ahoge + joints.ahogeV * dt));
+      // 2. Critically-damped natural hair-strand ahoge (gentle gravity sway, NO cartoon spring!)
+      const ahogeTarget = -pet.tilt * 0.75 - pet.vx * 0.00045 + Math.sin(now * 0.0016 - 0.8) * 0.04;
+      joints.ahogeV += ((ahogeTarget - joints.ahoge) * 72 - joints.ahogeV * 17) * dt;
+      joints.ahoge = Math.max(-0.24, Math.min(0.24, joints.ahoge + joints.ahogeV * dt));
 
       // 3. Organic 60 FPS Single-Ear Cat Twitches (every 3.2~7.5s, plus cute perk on hover!)
       if (joints.earActive > 0) {
@@ -2158,15 +2141,15 @@
       const w = pet.baseW;
       const h = pet.baseH;
 
-      // Only actual jumps, magic float, and celebrations lift the feet off the ground!
-      // Standing/swaying/talking/studying keep hopY = 0 so feet remain 100% grounded.
+      // Poised vertical offset: seated Original stays gracefully seated; only genuine jumps/magic float lift off ground
+      const isOrigForm = (appState?.config?.pet?.form || 'chibi') === 'original';
       let hopY = 0;
       if (pet.state === 'float_magic') {
-        hopY = -20 + Math.sin(now * 0.0036) * 8;
-      } else if (pet.state === 'celebrate' || pet.state === 'greet_wave' || pet.state === 'hungry_hop') {
-        hopY = -Math.abs(Math.sin(now * 0.0115)) * 14;
-      } else if (pet.state === 'spin_joy' || pet.state === 'affection_spin') {
-        hopY = -Math.abs(Math.sin(now * 0.009)) * 10;
+        hopY = -18 + Math.sin(now * 0.0024) * 5;
+      } else if (!isOrigForm && (pet.state === 'celebrate' || pet.state === 'greet_wave' || pet.state === 'hungry_hop')) {
+        hopY = -Math.abs(Math.sin(now * 0.0075)) * 6;
+      } else if (!isOrigForm && (pet.state === 'spin_joy' || pet.state === 'affection_spin')) {
+        hopY = -Math.abs(Math.sin(now * 0.007)) * 5;
       }
 
       const drawFeetX = Math.round(pet.x * dpr) / dpr;
@@ -2228,51 +2211,49 @@
       const isSleepPose = spriteKey === 'original_sleep';
       const effectiveH = isSleepPose ? h * 0.56 : h;
       const tSec = now * 0.001;
-      const breathWave = Math.sin(tSec * 2.4) + 0.28 * Math.sin(tSec * 4.8 - 0.6);
+      // Calm resting human breathing (~15 breaths/min = 1.55 rad/s, natural asymmetric inhale/exhale)
+      const breathWave = Math.sin(tSec * 1.55) + 0.22 * Math.sin(tSec * 3.1 - 0.6);
       const isLively =
         pet.state === 'music' ||
         pet.state === 'celebrate' ||
         pet.state === 'greet_wave' ||
         pet.state === 'hungry_hop' ||
         pet.state === 'affection_spin' ||
-        pet.state === 'comfort_hug' ||
-        isTalking ||
-        isHovered;
+        pet.state === 'comfort_hug';
 
       if (rig) {
         const bodyImg = rig.body;
         const aspect = bodyImg.naturalWidth / bodyImg.naturalHeight;
-        const drawH = h;
-        const drawW = drawH * aspect;
+        const drawH = Math.round(h);
+        const drawW = Math.round(drawH * aspect);
 
         ctx.save();
-        if (quietDim) ctx.globalAlpha = 0.90;
+        // Always crisp opaque 1.0 alpha & ZERO blurry shadow haze around sprite!
         ctx.translate(drawFeetX, drawFeetY);
         if (rootTilt !== 0) ctx.rotate(rootTilt);
-        ctx.scale(pet.facingScaleX * pet.scaleX, pet.scaleY);
+        ctx.scale(pet.facingScaleX, 1);
 
-        // Delicate glowing starlight seat ledge behind her knees when sitting!
-        if (rig.meta.isSeated) {
+        // Clean delicate starlight seat accent behind her knees when sitting (only while floating high!)
+        if (rig.meta.isSeated && pet.isFloating) {
           const seatY = -drawH + drawH * (rig.meta.hipYRatio - 0.015);
           ctx.save();
-          const grad = ctx.createLinearGradient(-drawW * 0.48, seatY, drawW * 0.48, seatY);
+          const grad = ctx.createLinearGradient(-drawW * 0.46, seatY, drawW * 0.46, seatY);
           grad.addColorStop(0, 'rgba(167, 139, 250, 0)');
-          grad.addColorStop(0.22, pet.isFloating ? 'rgba(167, 139, 250, 0.42)' : 'rgba(167, 139, 250, 0.24)');
-          grad.addColorStop(0.5, pet.isFloating ? 'rgba(232, 121, 249, 0.56)' : 'rgba(196, 181, 253, 0.34)');
-          grad.addColorStop(0.78, pet.isFloating ? 'rgba(167, 139, 250, 0.42)' : 'rgba(167, 139, 250, 0.24)');
+          grad.addColorStop(0.25, 'rgba(167, 139, 250, 0.36)');
+          grad.addColorStop(0.5, 'rgba(232, 121, 249, 0.48)');
+          grad.addColorStop(0.75, 'rgba(167, 139, 250, 0.36)');
           grad.addColorStop(1, 'rgba(167, 139, 250, 0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.ellipse(0, seatY + 2, drawW * 0.46, pet.isFloating ? 6.5 : 4.5, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, seatY + 2, drawW * 0.44, 5.5, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
 
-        ctx.shadowColor = isHovered ? 'rgba(139, 92, 246, 0.35)' : 'rgba(28, 16, 64, 0.22)';
-        ctx.shadowBlur = isHovered ? 7 : 3;
-        ctx.shadowOffsetY = 2;
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = 'transparent';
 
-        // 1) Draw 60 FPS articulated legs cleanly below skirt / knees (feet planted flat when standing!)
+        // 1) Draw crisp 60 FPS articulated legs cleanly below skirt / knees (feet planted flat when standing!)
         if (rig.meta.isSide) {
           drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, plantedFeet);
           drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, plantedFeet);
@@ -2284,26 +2265,25 @@
           drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, plantedFeet);
         }
 
-        // 2) Render INTACT HD upper body via 60 FPS GPU WebGL Live2D ArtMesh!
-        //    (Continuous smooth S-bend spine, 2-stage curved hands, flowing silk hair, S-wave tail, ear twitches, spring ahoge!)
+        // 2) Render INTACT HD upper body via razor-sharp 2x-supersampled CAS WebGL 60 FPS Live2D mesh!
         const deformParams = {
           time: tSec,
           aspect,
-          sway: wholeBodyTilt ? 0 : (torsoSway * (rig.meta.isSeated ? 0.34 : 0.48)),
-          bobV: (legs.torsoBobY / Math.max(1, drawH)) * (rig.meta.isSeated ? 0.45 : 0.85),
+          sway: wholeBodyTilt ? 0 : (torsoSway * (rig.meta.isSeated ? 0.24 : 0.34)),
+          bobV: (legs.torsoBobY / Math.max(1, drawH)) * (rig.meta.isSeated ? 0.30 : 0.65),
           headTilt: wholeBodyTilt ? 0 : joints.headTilt,
           lookX: joints.lookX,
           lookY: joints.lookY,
           breath: breathWave,
-          armCalmAmp: quietDim ? 0.008 : (isLively ? 0.022 : 0.014),
+          armCalmAmp: quietDim ? 0.0025 : (isLively ? 0.007 : 0.0045),
           walkPhase: pet.walkPhase,
-          walkSwingAmp: pet.state === 'dash_run' ? 1.25 : (pet.state === 'game_micro_stroll' ? 0.55 : 0.88),
-          hairAmp: quietDim ? 0.010 : (isLively ? 0.024 : 0.016),
-          hairLagX: Math.max(-0.08, Math.min(0.08, pet.hairLag * 0.14 - pet.vx * 0.00018)),
-          tailFreq: isDragging ? 14.0 : (isLively ? 6.2 : 2.3),
-          tailAmp: isDragging ? 0.060 : (quietDim ? 0.020 : (isLively ? 0.052 : 0.036)),
-          earL: joints.earL,
-          earR: joints.earR,
+          walkSwingAmp: pet.state === 'dash_run' ? 1.05 : (pet.state === 'game_micro_stroll' ? 0.50 : 0.78),
+          hairAmp: quietDim ? 0.0035 : (isLively ? 0.009 : 0.006),
+          hairLagX: Math.max(-0.045, Math.min(0.045, pet.hairLag * 0.08 - pet.vx * 0.00010)),
+          tailFreq: isDragging ? 7.5 : (isLively ? 3.6 : 1.65),
+          tailAmp: isDragging ? 0.032 : (quietDim ? 0.012 : (isLively ? 0.030 : 0.020)),
+          earL: joints.earL * 0.75,
+          earR: joints.earR * 0.75,
           ahoge: joints.ahoge,
         };
 
@@ -2314,24 +2294,21 @@
           ctx.drawImage(bodyImg, -drawW / 2, -drawH, drawW, drawH);
         }
 
-        // 3) Pixel-locked 60 FPS face expressions (blinking, talking mouth, ^ ^ joy smile, >< cute squint!)
+        // 3) Pixel-locked 60 FPS human-rate blinking & natural lip sync
         drawFaceExpressions(rig.meta, drawW, drawH, deformParams);
 
         ctx.restore();
       } else if (img && img.complete && img.naturalWidth > 0) {
-        // Cozy 60 FPS WebGL desk-nap breathing & flowing hair/tail (or crisp custom user-uploaded skin)
+        // Razor-sharp 60 FPS WebGL desk-nap breathing (ZERO shadow blur haze!)
         const aspect = img.naturalWidth / img.naturalHeight;
-        const drawH = effectiveH;
-        const drawW = drawH * aspect;
+        const drawH = Math.round(effectiveH);
+        const drawW = Math.round(drawH * aspect);
 
         ctx.save();
-        if (quietDim) ctx.globalAlpha = 0.90;
         ctx.translate(drawFeetX, drawFeetY);
-        ctx.scale(pet.facingScaleX * (isSleepPose ? 1 : pet.scaleX), isSleepPose ? 1 : pet.scaleY);
-
-        ctx.shadowColor = isHovered ? 'rgba(139, 92, 246, 0.35)' : 'rgba(28, 16, 64, 0.22)';
-        ctx.shadowBlur = isHovered ? 7 : 3;
-        ctx.shadowOffsetY = 2;
+        ctx.scale(pet.facingScaleX, 1);
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = 'transparent';
 
         if (isSleepPose) {
           const sleepParams = {
@@ -2339,20 +2316,20 @@
             aspect,
             sway: 0,
             bobV: 0,
-            headTilt: Math.sin(tSec * 1.4) * 0.012,
+            headTilt: Math.sin(tSec * 1.1) * 0.008,
             lookX: 0,
             lookY: 0,
-            breath: Math.sin(tSec * 1.7) * 1.65,
+            breath: Math.sin(tSec * 1.45) * 1.35,
             armCalmAmp: 0,
             walkPhase: 0,
             walkSwingAmp: 0,
-            hairAmp: 0.012,
+            hairAmp: 0.004,
             hairLagX: 0,
-            tailFreq: 1.5,
-            tailAmp: 0.025,
-            earL: joints.earL * 0.6,
-            earR: joints.earR * 0.6,
-            ahoge: Math.sin(tSec * 1.7) * 0.08,
+            tailFreq: 1.2,
+            tailAmp: 0.015,
+            earL: joints.earL * 0.45,
+            earR: joints.earR * 0.45,
+            ahoge: Math.sin(tSec * 1.45) * 0.04,
           };
           const glRes = renderMeshToGLCanvas(img, drawW, drawH, RIG_META.orig_sleep_meta, sleepParams);
           if (glRes) {
