@@ -222,16 +222,85 @@
       chibi_side: 'chibi_side',
     };
     const RIG_META = {
-      chibi_idle:    { hipYRatio: 0.787, kneeYRatio: 0.874, hipLXRatio: 0.383, hipRXRatio: 0.525, isSide: false },
-      chibi_happy:   { hipYRatio: 0.821, kneeYRatio: 0.888, hipLXRatio: 0.422, hipRXRatio: 0.543, isSide: false },
-      chibi_think:   { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.383, hipRXRatio: 0.518, isSide: false },
-      chibi_work:    { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.368, hipRXRatio: 0.514, isSide: false },
-      chibi_side:    { hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.539, hipRXRatio: 0.669, isSide: true, restL: -0.20, restR: 0.20 },
-      orig_sit:      { hipYRatio: 0.641, kneeYRatio: 0.641, hipLXRatio: 0.386, hipRXRatio: 0.517, isSide: false, isSeated: true },
-      orig_happy:    { hipYRatio: 0.641, kneeYRatio: 0.641, hipLXRatio: 0.426, hipRXRatio: 0.572, isSide: false, isSeated: true },
-      orig_think:    { hipYRatio: 0.641, kneeYRatio: 0.641, hipLXRatio: 0.264, hipRXRatio: 0.417, isSide: false, isSeated: true },
-      orig_drag:     { hipYRatio: 0.596, kneeYRatio: 0.741, hipLXRatio: 0.436, hipRXRatio: 0.551, isSide: false, isSeated: false },
-      original_side: { hipYRatio: 0.594, kneeYRatio: 0.745, hipLXRatio: 0.529, hipRXRatio: 0.659, isSide: true, restL: -0.22, restR: 0.22 },
+      chibi_idle: {
+        hipYRatio: 0.787, kneeYRatio: 0.874, hipLXRatio: 0.383, hipRXRatio: 0.525, isSide: false,
+        armL: { px: 0.32, py: 0.59 }, armR: { px: 0.58, py: 0.59 },
+        tail: { px: 0.31, py: 0.81 }, ahoge: { px: 0.422, py: 0.125 },
+        skin: '#ffeae0',
+        eyes: [{ cx: 0.315, cy: 0.378, rx: 0.084, ry: 0.055 }, { cx: 0.568, cy: 0.378, rx: 0.084, ry: 0.055 }],
+        mouth: { cx: 0.440, cy: 0.456, r: 0.017 },
+      },
+      chibi_happy: {
+        hipYRatio: 0.821, kneeYRatio: 0.888, hipLXRatio: 0.422, hipRXRatio: 0.543, isSide: false,
+        armL: { px: 0.38, py: 0.61 }, armR: { px: 0.62, py: 0.61 },
+        ahoge: { px: 0.472, py: 0.132 },
+        skin: '#ffeae0',
+        eyes: [{ cx: 0.360, cy: 0.432, rx: 0.070, ry: 0.056 }, { cx: 0.602, cy: 0.432, rx: 0.070, ry: 0.056 }],
+        mouth: { cx: 0.482, cy: 0.494, r: 0.018 },
+      },
+      chibi_think: {
+        hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.383, hipRXRatio: 0.518, isSide: false,
+        armL: { px: 0.34, py: 0.58 }, armR: { px: 0.58, py: 0.60 },
+        ahoge: { px: 0.455, py: 0.125 },
+        skin: '#ffeae0',
+        eyes: [{ cx: 0.342, cy: 0.372, rx: 0.078, ry: 0.054 }, { cx: 0.585, cy: 0.382, rx: 0.078, ry: 0.054 }],
+        mouth: { cx: 0.460, cy: 0.458, r: 0.015 },
+      },
+      chibi_work: {
+        hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.368, hipRXRatio: 0.514, isSide: false,
+        tail: { px: 0.76, py: 0.83 }, ahoge: { px: 0.435, py: 0.125 },
+        skin: '#ffeae0',
+        eyes: [{ cx: 0.320, cy: 0.348, rx: 0.076, ry: 0.050 }, { cx: 0.558, cy: 0.354, rx: 0.076, ry: 0.050 }],
+        mouth: { cx: 0.438, cy: 0.415, r: 0.014 },
+      },
+      chibi_side: {
+        hipYRatio: 0.794, kneeYRatio: 0.877, hipLXRatio: 0.539, hipRXRatio: 0.669, isSide: true, restL: -0.20, restR: 0.20,
+        armL: { px: 0.51, py: 0.57 }, armR: { px: 0.74, py: 0.58 },
+        tail: { px: 0.24, py: 0.82 }, ahoge: { px: 0.690, py: 0.118 },
+        skin: '#ffeae0',
+        eyes: [{ cx: 0.768, cy: 0.368, rx: 0.076, ry: 0.052 }],
+        mouth: { cx: 0.855, cy: 0.455, r: 0.014 },
+      },
+      orig_sit: {
+        hipYRatio: 0.641, kneeYRatio: 0.641, hipLXRatio: 0.386, hipRXRatio: 0.517, isSide: false, isSeated: true,
+        armL: { px: 0.32, py: 0.34 }, armR: { px: 0.60, py: 0.34 },
+        tail: { px: 0.83, py: 0.56 }, ahoge: { px: 0.468, py: 0.078 },
+        skin: '#fde6dc',
+        eyes: [{ cx: 0.425, cy: 0.190, rx: 0.035, ry: 0.018 }, { cx: 0.525, cy: 0.184, rx: 0.035, ry: 0.018 }],
+        mouth: { cx: 0.480, cy: 0.222, r: 0.012 },
+      },
+      orig_happy: {
+        hipYRatio: 0.641, kneeYRatio: 0.641, hipLXRatio: 0.426, hipRXRatio: 0.572, isSide: false, isSeated: true,
+        armL: { px: 0.36, py: 0.38 }, armR: { px: 0.65, py: 0.37 },
+        tail: { px: 0.83, py: 0.40 }, ahoge: { px: 0.476, py: 0.078 },
+        skin: '#fde6dc',
+        eyes: [{ cx: 0.435, cy: 0.188, rx: 0.035, ry: 0.018 }, { cx: 0.538, cy: 0.184, rx: 0.035, ry: 0.018 }],
+        mouth: { cx: 0.488, cy: 0.220, r: 0.014 },
+      },
+      orig_think: {
+        hipYRatio: 0.641, kneeYRatio: 0.641, hipLXRatio: 0.264, hipRXRatio: 0.417, isSide: false, isSeated: true,
+        armL: { px: 0.35, py: 0.39 },
+        ahoge: { px: 0.462, py: 0.078 },
+        skin: '#fde6dc',
+        eyes: [{ cx: 0.455, cy: 0.195, rx: 0.035, ry: 0.018 }, { cx: 0.562, cy: 0.185, rx: 0.037, ry: 0.018 }],
+        mouth: { cx: 0.515, cy: 0.225, r: 0.011 },
+      },
+      orig_drag: {
+        hipYRatio: 0.596, kneeYRatio: 0.741, hipLXRatio: 0.436, hipRXRatio: 0.551, isSide: false, isSeated: false,
+        armL: { px: 0.32, py: 0.35 }, armR: { px: 0.63, py: 0.35 },
+        tail: { px: 0.40, py: 0.67 }, ahoge: { px: 0.475, py: 0.068 },
+        skin: '#fde6dc',
+        eyes: [{ cx: 0.452, cy: 0.165, rx: 0.035, ry: 0.018 }, { cx: 0.558, cy: 0.165, rx: 0.035, ry: 0.018 }],
+        mouth: { cx: 0.502, cy: 0.200, r: 0.011 },
+      },
+      original_side: {
+        hipYRatio: 0.594, kneeYRatio: 0.745, hipLXRatio: 0.529, hipRXRatio: 0.659, isSide: true, restL: -0.22, restR: 0.22,
+        armL: { px: 0.51, py: 0.32 }, armR: { px: 0.65, py: 0.36 },
+        tail: { px: 0.22, py: 0.69 }, ahoge: { px: 0.635, py: 0.060 },
+        skin: '#fde6dc',
+        eyes: [{ cx: 0.655, cy: 0.168, rx: 0.026, ry: 0.017 }],
+        mouth: { cx: 0.680, cy: 0.206, r: 0.009 },
+      },
     };
 
     const images = {};
@@ -244,23 +313,43 @@
       fullImg.src = `../assets/${fileKey}.png`;
       images[k] = fullImg;
 
-      if (RIG_META[fileKey]) {
+      const meta = RIG_META[fileKey];
+      if (meta) {
         const body = new Image();
-        body.src = `../assets/rig/${fileKey}_body.png`;
+        body.src = `../assets/rig/${fileKey}_torso.png`;
         const legL = new Image();
         legL.src = `../assets/rig/${fileKey}_legL.png`;
         const legR = new Image();
         legR.src = `../assets/rig/${fileKey}_legR.png`;
-        rigSprites[k] = { body, legL, legR, meta: RIG_META[fileKey] };
+        const rigObj = { body, legL, legR, meta };
+        if (meta.armL) { const i = new Image(); i.src = `../assets/rig/${fileKey}_armL.png`; rigObj.armL = i; }
+        if (meta.armR) { const i = new Image(); i.src = `../assets/rig/${fileKey}_armR.png`; rigObj.armR = i; }
+        if (meta.tail) { const i = new Image(); i.src = `../assets/rig/${fileKey}_tail.png`; rigObj.tail = i; }
+        if (meta.ahoge) { const i = new Image(); i.src = `../assets/rig/${fileKey}_ahoge.png`; rigObj.ahoge = i; }
+        rigSprites[k] = rigObj;
       }
     }
 
-    // Dual-leg independent kinematic joint states (with foreshortening scaleY for natural front-view gait!)
+    // Dual-leg + full upper-body Live2D-style articulated joint states!
     const legs = {
       L: { hip: 0, knee: 0, lift: 0, shiftX: 0, scaleY: 1 },
       R: { hip: 0, knee: 0, lift: 0, shiftX: 0, scaleY: 1 },
       torsoBobY: 0,
       torsoShiftX: 0,
+    };
+
+    const joints = {
+      armL: 0,
+      armR: 0,
+      tail: 0,
+      ahoge: 0,
+      ahogeV: 0,
+      blink: 0,
+      blinkTimer: 2.6,
+      blinkPhase: 0,
+      doubleBlinkQueued: false,
+      mouthOpen: 0,
+      lastSpriteKey: '',
     };
 
     // ---------- App & Personality State ----------
@@ -945,6 +1034,7 @@
         !isTalking &&
         !pet.isCommanded &&
         pet.state === 'idle' &&
+        joints.blinkPhase === 0 &&
         particles.length === 0;
 
       if (quietGameStandby && now - lastRenderTime < 66) {
@@ -1193,8 +1283,9 @@
       pet.hairLagV += ((hairTarget - pet.hairLag) * 95 - pet.hairLagV * 9.5) * dt;
       pet.hairLag += pet.hairLagV * dt;
 
-      // 4b. Compute harmonized front-view human-like leg & torso kinematics!
+      // 4b. Compute harmonized legs + full upper-body arms, tail, bouncy ahoge, natural blink & talking mouth!
       updateLegKinematics(now, dt);
+      updateJointKinematics(now, dt);
 
       // Decay tease score
       mouse.teaseScore = Math.max(0, mouse.teaseScore - dt * 28);
@@ -1386,6 +1477,209 @@
       legs.torsoShiftX += (tTorsoShift - legs.torsoShiftX) * damp;
     }
 
+    function updateJointKinematics(now, dt) {
+      const key = getCurrentSpriteKey();
+      const rig = getCurrentRig();
+
+      // Smooth organic pose-transition squash cushion + ahoge spring kick (eliminates abrupt frame snaps!)
+      if (joints.lastSpriteKey && joints.lastSpriteKey !== key) {
+        if (!isDragging && pet.state !== 'airborne') {
+          impulseSquash(1.045, 0.955, 0);
+        }
+        joints.ahogeV += (Math.random() < 0.5 ? 1 : -1) * 1.9;
+      }
+      joints.lastSpriteKey = key;
+
+      // Asymmetric organic breathing (faster inhale, gentler prolonged exhale — never robotic sine!)
+      const breathWave = Math.sin(now * 0.0024) + 0.28 * Math.sin(now * 0.0048 - 0.6);
+      const quietGame = isGameMode() && !isHovered && !isTalking && !isAiBusy && !isDragging;
+      const isWalking = pet.state === 'stroll' || pet.state === 'game_micro_stroll' || pet.state === 'approach' || pet.state === 'dash_run';
+      const isHappyBeat =
+        pet.state === 'music' ||
+        pet.state === 'celebrate' ||
+        pet.state === 'greet_wave' ||
+        pet.state === 'hungry_hop' ||
+        pet.state === 'affection_spin' ||
+        pet.state === 'comfort_hug' ||
+        key === 'original_happy' ||
+        key === 'happy';
+
+      // 1. ARMS: Contra-lateral walking swing, peace-sign waving, nervous drag paws, thoughtful cheek-tap, staggered breathing!
+      let tArmL = 0, tArmR = 0;
+      if (isDragging) {
+        // Adorable flustered paw-wiggling while lifted!
+        tArmL = Math.sin(now * 0.017) * 0.14;
+        tArmR = -Math.sin(now * 0.017 + 0.55) * 0.14;
+      } else if (isWalking && rig?.meta?.isSide) {
+        // TRUE OPPOSITE-PHASE HUMAN WALKING ARM SWING locked to stride!
+        const isDash = pet.state === 'dash_run';
+        const swingAmp = isDash ? 0.34 : (pet.state === 'game_micro_stroll' ? 0.15 : 0.23);
+        tArmL = -Math.sin(pet.walkPhase) * swingAmp;
+        tArmR = Math.sin(pet.walkPhase) * swingAmp;
+      } else if (key === 'original_happy') {
+        // Raised right peace-sign hand waves cheerfully left-right + left cheering hand bounces out-of-phase!
+        const wv = now * (pet.state === 'music' ? 0.0085 : 0.0105);
+        tArmR = Math.sin(wv) * 0.19;
+        tArmL = Math.sin(wv - 0.9) * 0.13;
+      } else if (key === 'happy') {
+        // Chibi raised cheering hands wave joyfully in the air!
+        const wv = now * 0.010;
+        tArmL = Math.sin(wv) * 0.21;
+        tArmR = -Math.sin(wv + 0.75) * 0.21;
+      } else if (key === 'original_think' || key === 'thinking') {
+        // Thoughtful rhythmic finger-tap near cheek + gentle breathing counter-sway on other arm
+        tArmL = Math.sin(now * 0.0052) * 0.075;
+        tArmR = -breathWave * 0.055;
+      } else if (isTalking) {
+        // Expressive staggered hand gestures while speaking!
+        tArmL = Math.sin(now * 0.0082) * 0.13 + breathWave * 0.04;
+        tArmR = -Math.sin(now * 0.0082 + 0.85) * 0.13 - breathWave * 0.04;
+      } else if (isHappyBeat) {
+        const beat = now * 0.0068;
+        tArmL = Math.sin(beat) * 0.16;
+        tArmR = -Math.sin(beat + 0.6) * 0.16;
+      } else {
+        // Never frozen! Gentle staggered breathing arm lift + subtle opposing sway (reacts warmly on mouse hover!)
+        const hoverLift = isHovered ? 0.075 : 0;
+        const amp = quietGame ? 0.028 : 0.062;
+        tArmL = breathWave * amp + Math.sin(now * 0.0017 - 0.5) * (amp * 0.75) - hoverLift;
+        tArmR = -breathWave * amp + Math.sin(now * 0.0017 + 1.1) * (amp * 0.75) + hoverLift;
+      }
+
+      // 2. CAT TAIL: Expressive feline wagging (lazy sweep -> happy wag -> nervous flick!)
+      let tTail = 0;
+      if (isDragging) {
+        tTail = Math.sin(now * 0.018) * 0.24;
+      } else if (isWalking) {
+        tTail = Math.sin(pet.walkPhase * 0.5) * 0.18;
+      } else if (isHappyBeat || isTalking || isHovered) {
+        tTail = Math.sin(now * 0.0082) * 0.21 + Math.sin(now * 0.0164) * 0.045;
+      } else {
+        tTail = Math.sin(now * 0.0022) * (quietGame ? 0.08 : 0.16) + Math.sin(now * 0.0044) * 0.03;
+      }
+
+      const jDamp = Math.min(1, dt * 13);
+      joints.armL += (tArmL - joints.armL) * jDamp;
+      joints.armR += (tArmR - joints.armR) * jDamp;
+      joints.tail += (tTail - joints.tail) * Math.min(1, dt * 10);
+
+      // 3. AHOGE (呆毛): True 2nd-order spring physics with secondary inertia lag!
+      const ahogeTarget =
+        -pet.tilt * 1.45 -
+        pet.vx * 0.0008 +
+        (isHappyBeat || isHovered || isTalking ? Math.sin(now * 0.009) * 0.13 : Math.sin(now * 0.0026 - 0.9) * 0.07);
+      joints.ahogeV += ((ahogeTarget - joints.ahoge) * 145 - joints.ahogeV * 9.2) * dt;
+      joints.ahoge = Math.max(-0.42, Math.min(0.42, joints.ahoge + joints.ahogeV * dt));
+
+      // 4. NATURAL RANDOMIZED BLINKING (2.3s ~ 5.6s + 22% organic double-blink + fast close / gentle open!)
+      if (key === 'original_sleep' || pet.state === 'sleepy' || pet.state === 'goodnight_nap') {
+        joints.blink = 0;
+        joints.blinkPhase = 0;
+      } else if (joints.blinkPhase > 0) {
+        joints.blinkPhase += dt / 0.16; // ~160ms total crisp natural blink
+        if (joints.blinkPhase >= 1) {
+          joints.blinkPhase = 0;
+          joints.blink = 0;
+          if (joints.doubleBlinkQueued) {
+            joints.doubleBlinkQueued = false;
+            joints.blinkTimer = 0.14;
+          } else {
+            joints.blinkTimer = 2.3 + Math.random() * 3.3;
+            joints.doubleBlinkQueued = Math.random() < 0.22;
+          }
+        } else if (joints.blinkPhase < 0.36) {
+          joints.blink = joints.blinkPhase / 0.36;
+        } else if (joints.blinkPhase < 0.52) {
+          joints.blink = 1;
+        } else {
+          const t = (joints.blinkPhase - 0.52) / 0.48;
+          joints.blink = Math.max(0, 1 - t * t);
+        }
+      } else {
+        joints.blinkTimer -= dt;
+        if (joints.blinkTimer <= 0) {
+          joints.blinkPhase = 0.001;
+        }
+      }
+
+      // 5. LIVE TALKING MOUTH SYNC (synced to broadcast or Web Speech TTS!)
+      const ttsSpeaking = 'speechSynthesis' in window && window.speechSynthesis.speaking;
+      const shouldSpeakMouth = (isTalking || ttsSpeaking) && key !== 'original_sleep';
+      const targetMouth = shouldSpeakMouth
+        ? Math.max(0, 0.32 + 0.68 * Math.abs(Math.sin(now * 0.020) * Math.cos(now * 0.0085 + 0.7)))
+        : 0;
+      joints.mouthOpen += (targetMouth - joints.mouthOpen) * Math.min(1, dt * 22);
+    }
+
+    function drawPivotedPart(partImg, drawW, drawH, pivotCfg, angle, offsetX, offsetY) {
+      if (!partImg || !partImg.complete || partImg.naturalWidth === 0 || !pivotCfg) return;
+      const px = offsetX + drawW * pivotCfg.px;
+      const py = offsetY + drawH * pivotCfg.py;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(angle);
+      ctx.drawImage(partImg, offsetX - px, offsetY - py, drawW, drawH);
+      ctx.restore();
+    }
+
+    function drawFaceExpressions(meta, drawW, drawH, offsetX, offsetY) {
+      // A. Crisp natural blinking upper eyelid + curved anime eyelash arc
+      if (joints.blink > 0.06 && Array.isArray(meta.eyes)) {
+        const b = joints.blink;
+        ctx.save();
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = 'transparent';
+        for (const e of meta.eyes) {
+          const ex = offsetX + drawW * e.cx;
+          const ey = offsetY + drawH * e.cy;
+          const rx = drawW * e.rx;
+          const ry = drawH * e.ry;
+          const lidBottom = (ey - ry) + (2 * ry * b);
+
+          // Soft skin-colored upper eyelid covering the eye cleanly from top down
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(ex, ey, rx * 1.08, ry * 1.12, 0, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.fillStyle = meta.skin || '#fde6dc';
+          ctx.fillRect(ex - rx * 1.25, ey - ry * 1.3, rx * 2.5, (lidBottom - (ey - ry * 1.3)) + 1);
+          ctx.restore();
+
+          // Crisp anime dark-purple curved eyelash edge descending smoothly with the eyelid!
+          ctx.strokeStyle = '#3a2956';
+          ctx.lineWidth = Math.max(1.4, drawW * 0.011);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          const curveSag = b > 0.72 ? -ry * 0.25 : ry * 0.12;
+          ctx.moveTo(ex - rx * 0.96, lidBottom);
+          ctx.quadraticCurveTo(ex, lidBottom + curveSag, ex + rx * 0.96, lidBottom);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // B. Subtle crisp talking vowel mouth when broadcasting or speaking TTS
+      if (joints.mouthOpen > 0.14 && meta.mouth) {
+        const m = meta.mouth;
+        const mx = offsetX + drawW * m.cx;
+        const my = offsetY + drawH * m.cy;
+        const r = drawW * m.r;
+        const openH = r * (0.35 + joints.mouthOpen * 0.72);
+        const openW = r * (0.78 + joints.mouthOpen * 0.24);
+        ctx.save();
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = 'transparent';
+        ctx.fillStyle = '#e88b9c';
+        ctx.beginPath();
+        ctx.ellipse(mx, my + openH * 0.15, openW, openH, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#4e3358';
+        ctx.lineWidth = Math.max(1.0, drawW * 0.006);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     function drawArticulatedLeg(legImg, drawW, drawH, meta, side, ls, plantedFeet) {
       const hipRatioX = side === 'L' ? meta.hipLXRatio : meta.hipRXRatio;
       const hipX = -drawW / 2 + drawW * hipRatioX;
@@ -1562,18 +1856,44 @@
           drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, plantedFeet);
         }
 
-        // 2) Draw upper body as ONE crisp HD image pivoting around the exact knee/seat line so calves stay 100% seamless!
+        // 2) Draw articulated upper body (tail behind -> torso -> live blink & mouth -> arms -> bouncy ahoge!)
         const hipCenterX = -drawW / 2 + drawW * ((rig.meta.hipLXRatio + rig.meta.hipRXRatio) * 0.5);
         const hipY = -drawH + drawH * rig.meta.hipYRatio;
-        const breathe = Math.sin(now * 0.0028);
-        const breatheSX = 1 + breathe * 0.008;
-        const breatheSY = 1 - breathe * 0.006;
+        const breathWave = Math.sin(now * 0.0024) + 0.28 * Math.sin(now * 0.0048 - 0.6);
+        const breatheSX = 1 + breathWave * 0.0075;
+        const breatheSY = 1 - breathWave * 0.0055;
+        const bodyOX = -drawW / 2 - hipCenterX;
+        const bodyOY = -drawH - hipY;
 
         ctx.save();
         ctx.translate(hipCenterX + (rig.meta.isSeated ? 0 : legs.torsoShiftX), hipY + (rig.meta.isSeated ? legs.torsoBobY * 0.25 : legs.torsoBobY));
         ctx.rotate(rig.meta.isSeated ? torsoSway * 0.58 : torsoSway);
         ctx.scale(breatheSX, breatheSY);
-        ctx.drawImage(bodyImg, -drawW / 2 - hipCenterX, -drawH - hipY, drawW, drawH);
+
+        // 2a. Fluffy cat tail behind torso
+        drawPivotedPart(rig.tail, drawW, drawH, rig.meta.tail, joints.tail, bodyOX, bodyOY);
+
+        // 2b. On 90-deg side profiles, draw far arm (armR) cleanly BEHIND chest!
+        if (rig.meta.isSide) {
+          drawPivotedPart(rig.armR, drawW, drawH, rig.meta.armR, joints.armR, bodyOX, bodyOY);
+        }
+
+        // 2c. Main crisp HD torso
+        ctx.drawImage(bodyImg, bodyOX, bodyOY, drawW, drawH);
+
+        // 2d. Pixel-accurate natural blinking & talking mouth synced cleanly to face
+        drawFaceExpressions(rig.meta, drawW, drawH, bodyOX, bodyOY);
+
+        // 2e. Articulated arms & hands (zero inner shadow seam at shoulder joint!)
+        ctx.shadowBlur = 0;
+        ctx.shadowColor = 'transparent';
+        drawPivotedPart(rig.armL, drawW, drawH, rig.meta.armL, joints.armL, bodyOX, bodyOY);
+        if (!rig.meta.isSide) {
+          drawPivotedPart(rig.armR, drawW, drawH, rig.meta.armR, joints.armR, bodyOX, bodyOY);
+        }
+
+        // 2f. Spring-physics bouncy ahoge (呆毛) on crown!
+        drawPivotedPart(rig.ahoge, drawW, drawH, rig.meta.ahoge, joints.ahoge, bodyOX, bodyOY);
         ctx.restore();
 
         ctx.restore();
