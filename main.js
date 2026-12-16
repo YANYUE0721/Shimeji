@@ -22,6 +22,9 @@ let autoGameDetected = false;
 let detectedGameName = '';
 let lastFollowMoveKey = '';
 let petWindowShown = false;
+let lastActivityCategory = '';
+let lastActivityReactAt = 0;
+let lastGameAnnouncedAt = 0;
 
 // Portable data directory: prefer folder right next to portable .exe
 function resolveDataDir() {
@@ -108,6 +111,8 @@ const DEFAULT_CONFIG = {
     wander: true, // 允许桌面自由走动与动态动作
     gameMode: false, // 手动游戏模式：安静待机不打扰
     autoGameDetect: true, // 自动检测电脑是否正在运行游戏
+    activitySense: true, // 零风险智能场景感知（仅读取前台窗口标题与进程名，绝不触碰游戏内存/画面）
+    voiceEnabled: true, // Gamini 中文语音播报
     broadcastOnPet: true, // 回复时在立绘头顶播报
     chatSizeMode: 'normal', // 'mini' | 'normal' | 'expanded'
     x: null,
@@ -338,10 +343,156 @@ function revealPetWindowSafely() {
   petWindow.setIgnoreMouseEvents(true, { forward: true });
 }
 
+function friendlyGameName(raw) {
+  const k = (raw || '').toLowerCase();
+  if (!k) return '游戏';
+  if (k === 'aces' || k.includes('war thunder')) return '战争雷霆';
+  if (k.includes('tarkov')) return '逃离塔科夫';
+  if (k.includes('starrail')) return '崩坏：星穹铁道';
+  if (k.includes('yuanshen') || k.includes('genshin')) return '原神';
+  if (k.includes('zenless')) return '绝区零';
+  if (k.includes('wuthering')) return '鸣潮';
+  if (k === 'cs2' || k === 'csgo') return 'CS2';
+  if (k.includes('valorant')) return '无畏契约';
+  if (k.includes('league of legends')) return '英雄联盟';
+  if (k.includes('dota2')) return 'Dota 2';
+  if (k.includes('naraka')) return '永劫无间';
+  if (k.includes('eldenring')) return '艾尔登法环';
+  if (k.includes('cyberpunk')) return '赛博朋克 2077';
+  if (k.includes('b1-win64') || k.includes('wukong')) return '黑神话：悟空';
+  if (k.includes('apex') || k === 'r5apex') return 'Apex 英雄';
+  if (k.includes('pubg') || k === 'tslgame') return '绝地求生';
+  if (k.includes('overwatch')) return '守望先锋';
+  if (k.includes('minecraft') || k === 'javaw') return '我的世界';
+  if (k.includes('gta5')) return 'GTA V';
+  if (k.includes('helldivers')) return '绝地潜兵 2';
+  return raw;
+}
+
+function cleanSpeechText(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  let text = raw
+    .replace(/```[\s\S]*?```/g, '，代码部分我写在对话框里啦，')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[#*_>~✦✨🎵🐾🎮👀🔊💡🌙☀️]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text.length > 110) {
+    const cut = text.slice(0, 110);
+    const lastPunc = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('！'), cut.lastIndexOf('？'), cut.lastIndexOf('～'), cut.lastIndexOf('，'));
+    text = (lastPunc > 30 ? cut.slice(0, lastPunc + 1) : cut) + '……';
+  }
+  return text;
+}
+
+function classifyUserActivity(procName, title) {
+  const p = (procName || '').toLowerCase();
+  const t = (title || '').toLowerCase();
+  if (!p || p === 'gamini' || p === 'electron' || p === 'winhelper' || p === 'explorer' || p === 'shellexperiencehost' || p === 'searchhost') {
+    return null;
+  }
+  if (/^(code|cursor|antigravity|devenv|idea64|pycharm64|webstorm64|clion64|goland64|rider64|sublime_text|notepad\+\+|windowsterminal|wt|powershell|pwsh|cmd)$/.test(p)
+      || /(visual studio code|github|stackoverflow|leetcode|csdn|掘金|代码|debug)/.test(t)) {
+    return 'coding';
+  }
+  if (/^(cloudmusic|qqmusic|kugou|kuwo|spotify|foobar2000|musicbee|lx-music-desktop)$/.test(p)
+      || /(网易云音乐|qq音乐|spotify|正在播放|歌单)/.test(t)) {
+    return 'music';
+  }
+  if (/^(potplayermini64|potplayermini|vlc|mpv|bilibili|iqiyi|qqlive|youku)$/.test(p)
+      || /(哔哩哔哩|bilibili|youtube|爱奇艺|腾讯视频|优酷|抖音|twitch|斗鱼|虎牙|直播间)/.test(t)) {
+    return 'video';
+  }
+  if (/^(wechat|weixin|qq|telegram|discord|dingtalk|feishu|lark|tim)$/.test(p)
+      || /(微信|telegram|discord|飞书|钉钉)/.test(t)) {
+    return 'chat_app';
+  }
+  if (/^(winword|excel|powerpnt|wps|et|wpp|notion|obsidian|typora|acrobat|foxitpdfreader)$/.test(p)
+      || /(\.docx|\.xlsx|\.pptx|\.pdf|飞书文档|腾讯文档|石墨文档|简历|报告|论文)/.test(t)) {
+    return 'work_doc';
+  }
+  if (/^(steam|epicgameslauncher|wegame|battle\.net|hyp)$/.test(p)) {
+    return 'game_launcher';
+  }
+  return null;
+}
+
+const ACTIVITY_REACTIONS = {
+  coding: {
+    action: 'study_focus',
+    lines: [
+      '在写代码呀～加油加油，遇到报错随时叫我帮忙看哦 ✨',
+      '认真敲代码的样子好酷！记得隔一会儿眨眨眼休息下～',
+      '代码运转中…我在旁边安静给你打气，祝一次编译通过！',
+    ],
+  },
+  video: {
+    action: 'happy_idle',
+    lines: [
+      '在看视频摸鱼嘛～带我一起看看呀 ✨',
+      '哇，这个视频看起来挺有意思的，我也凑过来瞄一眼～',
+      '看剧看番时间到！记得保护视力别靠太近哦～',
+    ],
+  },
+  music: {
+    action: 'music',
+    lines: [
+      '🎵 这首歌节奏好好听，我也跟着晃一晃～',
+      '戴上耳机听歌最舒服啦，一起享受音乐时光吧 🎵',
+    ],
+  },
+  chat_app: {
+    action: 'peek',
+    lines: [
+      '在和朋友聊天吗？我乖乖躲一边不偷看，嘻嘻～',
+      '消息叮咚响～聊完记得也来找我玩呀 ✦',
+    ],
+  },
+  work_doc: {
+    action: 'study_focus',
+    lines: [
+      '在整理文档资料呀，需要我帮你润色或总结随时叫我！',
+      '认真办公辛苦啦～写累了就伸个懒腰喝口水吧 ✨',
+    ],
+  },
+  game_launcher: {
+    action: 'celebrate',
+    lines: [
+      '打开游戏启动器啦！准备开黑哪一款呀，我在旁边给你加油 🎮',
+      '要开启快乐游戏时间了吗？祝你把把顺风、战绩拉满 🎮',
+    ],
+  },
+};
+
+function handleActivityUpdate(isGame, procName, title) {
+  if (!petWindow || petWindow.isDestroyed()) return;
+  if (stateConfig.pet?.activitySense === false) return;
+  if (isGame || isEffectiveGameMode()) return; // 游戏期间保持绝对安静
+
+  const category = classifyUserActivity(procName, title);
+  if (!category || category === lastActivityCategory) return;
+
+  const now = Date.now();
+  if (now - lastActivityReactAt < 45000) return;
+
+  lastActivityCategory = category;
+  lastActivityReactAt = now;
+
+  const preset = ACTIVITY_REACTIONS[category];
+  if (!preset) return;
+  const line = preset.lines[Math.floor(Math.random() * preset.lines.length)];
+  petWindow.webContents.send('pet:status', {
+    semanticAction: preset.action === 'happy_idle' ? 'greet_wave' : preset.action,
+    bubble: line,
+    speak: stateConfig.pet?.voiceEnabled !== false ? cleanSpeechText(line) : undefined,
+  });
+}
+
 // Persistent 10KB native C# Win32 helper (<20ms startup, 0% idle CPU):
 // 1) Disables DWM non-client rendering + strips WS_CAPTION -> 0 white titlebar guaranteed
 // 2) Moves chatWindow via Win32 SetWindowPos(SWP_NOSIZE) -> 60fps smooth follow with 0 DPI resize drift
-// 3) Auto-detects games (D3D fullscreen, Steam/Epic/WeGame/HoYo/War Thunder/UE)
+// 3) Auto-detects games + read-only foreground window title/process activity sensing (100% anti-cheat safe)
 function startGameWatcher() {
   if (process.platform !== 'win32' || gameWatcherProc) return;
 
@@ -375,14 +526,47 @@ function startGameWatcher() {
           revealPetWindowSafely();
           continue;
         }
+        if (trimmed.startsWith('ACT|')) {
+          const parts = trimmed.split('|');
+          const isG = parts[1] === '1';
+          const procName = (parts[2] || '').trim();
+          const title = parts.slice(3).join('|').trim();
+          handleActivityUpdate(isG, procName, title);
+          continue;
+        }
         if (!trimmed.startsWith('GAME:')) continue;
         const parts = trimmed.split(':');
         const detected = parts[1] === '1';
         const name = parts.slice(2).join(':').trim();
+        const prevDetected = autoGameDetected;
         if (detected !== autoGameDetected || (detected && name !== detectedGameName)) {
           autoGameDetected = detected;
           detectedGameName = detected ? name : '';
           broadcastState();
+
+          if (petWindow && !petWindow.isDestroyed() && stateConfig.pet?.activitySense !== false) {
+            const now = Date.now();
+            if (detected && !prevDetected && now - lastGameAnnouncedAt > 15000) {
+              lastGameAnnouncedAt = now;
+              lastActivityCategory = 'gaming';
+              const gName = friendlyGameName(name);
+              const msg = `🎮 检测到正在玩「${gName}」，我乖乖在旁边给你加油，随时可以把我拖到顺眼的位置哦～`;
+              petWindow.webContents.send('pet:status', {
+                semanticAction: 'celebrate',
+                bubble: msg,
+                speak: stateConfig.pet?.voiceEnabled !== false ? cleanSpeechText(msg) : undefined,
+              });
+            } else if (!detected && prevDetected) {
+              lastActivityCategory = '';
+              lastActivityReactAt = now;
+              const msg = '打完游戏回来啦～战绩怎么样？喝口水歇一歇吧 ✨';
+              petWindow.webContents.send('pet:status', {
+                semanticAction: 'greet_wave',
+                bubble: msg,
+                speak: stateConfig.pet?.voiceEnabled !== false ? cleanSpeechText(msg) : undefined,
+              });
+            }
+          }
         }
       }
     });
@@ -582,6 +766,26 @@ function updateTrayMenu() {
             bubble: item.checked ? '🎮 手动游戏模式开启，我乖乖安静看你玩～' : '手动游戏模式已关闭 ✦',
           });
         }
+      },
+    },
+    {
+      label: '👀 智能场景感知（安全看你在干嘛）',
+      type: 'checkbox',
+      checked: stateConfig.pet.activitySense !== false,
+      click: (item) => {
+        stateConfig.pet.activitySense = item.checked;
+        writeJson(FILES.config, stateConfig);
+        broadcastState();
+      },
+    },
+    {
+      label: '🔊 Gamini 语音播报（中文语音）',
+      type: 'checkbox',
+      checked: stateConfig.pet.voiceEnabled !== false,
+      click: (item) => {
+        stateConfig.pet.voiceEnabled = item.checked;
+        writeJson(FILES.config, stateConfig);
+        broadcastState();
       },
     },
     {
@@ -1080,6 +1284,26 @@ ipcMain.on('pet:context-menu', () => {
       },
     },
     {
+      label: '👀 智能场景感知（安全看你在干嘛）',
+      type: 'checkbox',
+      checked: stateConfig.pet.activitySense !== false,
+      click: (item) => {
+        stateConfig.pet.activitySense = item.checked;
+        writeJson(FILES.config, stateConfig);
+        broadcastState();
+      },
+    },
+    {
+      label: '🔊 Gamini 语音播报（中文语音）',
+      type: 'checkbox',
+      checked: stateConfig.pet.voiceEnabled !== false,
+      click: (item) => {
+        stateConfig.pet.voiceEnabled = item.checked;
+        writeJson(FILES.config, stateConfig);
+        broadcastState();
+      },
+    },
+    {
       label: '自由走动（自主漫游）',
       type: 'checkbox',
       checked: stateConfig.pet.wander !== false,
@@ -1284,7 +1508,7 @@ ipcMain.handle('chat:send', async (event, { messagesSnapshot }) => {
       }
     }
 
-    // Trigger final semantic choreography + complete broadcast above pet
+    // Trigger final semantic choreography + complete broadcast + optional voice above pet
     const replyAction = userTriggeredAction || detectSemanticAction(fullContent);
     if (petWindow && !petWindow.isDestroyed()) {
       petWindow.webContents.send('pet:status', {
@@ -1292,6 +1516,9 @@ ipcMain.handle('chat:send', async (event, { messagesSnapshot }) => {
         semanticAction: replyAction || undefined,
         broadcast: broadcastEnabled && fullContent.trim()
           ? { phase: 'done', text: fullContent }
+          : undefined,
+        speak: stateConfig.pet?.voiceEnabled !== false && fullContent.trim()
+          ? cleanSpeechText(fullContent)
           : undefined,
       });
     }

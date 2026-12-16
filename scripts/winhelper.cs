@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
@@ -26,6 +27,9 @@ static class WinHelper {
 
   [DllImport("user32.dll", CharSet = CharSet.Unicode)]
   static extern bool SetWindowTextW(IntPtr hWnd, string lpString);
+
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  static extern int GetWindowTextW(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
   [DllImport("dwmapi.dll")]
   static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
@@ -117,19 +121,28 @@ static class WinHelper {
   }
 
   static void GameWatchLoop() {
+    StringBuilder titleBuf = new StringBuilder(256);
     while (true) {
       StripPetCaption(petHwndVal);
       bool isGame = false;
       string gameName = "";
+      string fgProcName = "";
+      string fgTitle = "";
       try {
         int qState = 0;
         SHQueryUserNotificationState(out qState);
         IntPtr fg = GetForegroundWindow();
         uint pid = 0;
-        if (fg != IntPtr.Zero) GetWindowThreadProcessId(fg, out pid);
+        if (fg != IntPtr.Zero) {
+          GetWindowThreadProcessId(fg, out pid);
+          titleBuf.Clear();
+          GetWindowTextW(fg, titleBuf, titleBuf.Capacity);
+          fgTitle = titleBuf.ToString().Replace("\r", " ").Replace("\n", " ").Replace("|", " ").Trim();
+        }
         if (pid > 0) {
           using (var proc = Process.GetProcessById((int)pid)) {
             string pname = proc.ProcessName ?? "";
+            fgProcName = pname;
             if (!NonGameExes.Contains(pname)) {
               string ppath = "";
               try { ppath = proc.MainModule.FileName ?? ""; } catch { }
@@ -148,6 +161,7 @@ static class WinHelper {
         }
       } catch { }
       Console.WriteLine("GAME:" + (isGame ? "1:" : "0:") + gameName);
+      Console.WriteLine("ACT|" + (isGame ? "1" : "0") + "|" + fgProcName + "|" + fgTitle);
       Console.Out.Flush();
       Thread.Sleep(4000);
     }

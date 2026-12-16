@@ -308,6 +308,8 @@
 
       // Soft floating / airborne state
       isFloating: false,
+      gameHomeX: viewW - 140,
+      gameHomeY: viewH - 6,
       floatAnchorY: viewH - 6,
       isGrounded: true,
 
@@ -423,16 +425,57 @@
       modePillEl.classList.toggle('game-mode', gaming);
       modePillEl.classList.toggle('efficiency', !gaming && mode === 'efficiency');
 
-      if (gaming && !pet.isCommanded && !isDragging && pet.state !== 'airborne') {
+      if (gaming && !pet.isCommanded && !isDragging && pet.state !== 'airborne' && pet.state !== 'game_micro_stroll') {
         pet.state = 'idle';
         pet.vx = 0;
-        pet.stateTimer = 4;
+        pet.stateTimer = 7 + Math.random() * 5;
       }
+    }
+
+    // ---------- Zero-Dependency Chinese Voice (Web Speech TTS) ----------
+    let cachedZhVoice = null;
+    function pickZhVoice() {
+      if (!('speechSynthesis' in window)) return null;
+      const voices = window.speechSynthesis.getVoices() || [];
+      if (!voices.length) return cachedZhVoice;
+      const preferred = ['xiaoyi', 'xiaoxiao', 'huihui', 'yaoyao', 'tingting', 'meijia'];
+      for (const kw of preferred) {
+        const hit = voices.find((v) => /zh/i.test(v.lang) && v.name.toLowerCase().includes(kw));
+        if (hit) {
+          cachedZhVoice = hit;
+          return hit;
+        }
+      }
+      cachedZhVoice = voices.find((v) => /zh-cn/i.test(v.lang)) || voices.find((v) => /zh/i.test(v.lang)) || null;
+      return cachedZhVoice;
+    }
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.onvoiceschanged = () => pickZhVoice();
+      pickZhVoice();
+    }
+
+    function speakText(text) {
+      if (!text || typeof text !== 'string' || !('speechSynthesis' in window)) return;
+      if (appState?.config?.pet?.voiceEnabled === false) return;
+      const cleaned = text.trim();
+      if (!cleaned) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(cleaned);
+        utter.lang = 'zh-CN';
+        const v = pickZhVoice();
+        if (v) utter.voice = v;
+        utter.rate = 1.06;
+        utter.pitch = 1.12;
+        utter.volume = 0.85;
+        window.speechSynthesis.speak(utter);
+      } catch {}
     }
 
     function isSideProfileMotion() {
       return (
         pet.state === 'stroll' ||
+        pet.state === 'game_micro_stroll' ||
         pet.state === 'approach' ||
         pet.state === 'dash_run' ||
         (pet.state === 'airborne' && Math.abs(pet.vx) > 55)
@@ -654,7 +697,29 @@
 
       pet.stateElapsed = 0;
 
-      if (!forcePlayful && (isGameMode() || !wanderAllowed || shouldPauseForChat() || isAiBusy)) {
+      if (!forcePlayful && isGameMode()) {
+        if (!wanderAllowed || shouldPauseForChat() || isAiBusy) {
+          pet.state = 'idle';
+          pet.isCommanded = false;
+          pet.stateTimer = 5.0;
+          return;
+        }
+        // Game Mode: gentle small-range micro-activity around user's chosen anchor (±85px), zero unsolicited bubbles!
+        const gRoll = Math.random();
+        if (!pet.isFloating && gRoll < 0.42) {
+          enterBehavior('game_micro_stroll', false);
+        } else if (gRoll < 0.65) {
+          enterBehavior('peek', true);
+          pet.stateTimer = 2.4;
+        } else {
+          pet.state = 'idle';
+          pet.isCommanded = false;
+          pet.stateTimer = 8.0 + Math.random() * 6.0;
+        }
+        return;
+      }
+
+      if (!forcePlayful && (!wanderAllowed || shouldPauseForChat() || isAiBusy)) {
         pet.state = 'idle';
         pet.isCommanded = false;
         pet.stateTimer = 3.0;
@@ -708,7 +773,18 @@
       pet.isCommanded = Boolean(commanded);
       const margin = Math.max(95, pet.baseW * 0.6);
 
-      if (name === 'stroll' || name === 'dash_run') {
+      if (name === 'game_micro_stroll') {
+        const homeX = typeof pet.gameHomeX === 'number' ? pet.gameHomeX : pet.x;
+        const minX = Math.max(margin, homeX - 85);
+        const maxX = Math.min(window.innerWidth - margin, homeX + 85);
+        let target = minX + Math.random() * Math.max(10, maxX - minX);
+        if (Math.abs(target - pet.x) < 22) {
+          target = pet.x <= homeX ? Math.min(maxX, pet.x + 52) : Math.max(minX, pet.x - 52);
+        }
+        pet.targetX = target;
+        pet.facingTarget = pet.targetX >= pet.x ? 1 : -1;
+        pet.stateTimer = 3.8;
+      } else if (name === 'stroll' || name === 'dash_run') {
         const dir = pet.x < margin + 120 ? 1 : (pet.x > window.innerWidth - margin - 120 ? -1 : (Math.random() < 0.5 ? -1 : 1));
         const dist = name === 'dash_run' ? (240 + Math.random() * 260) : (160 + Math.random() * 360);
         pet.targetX = Math.max(margin, Math.min(window.innerWidth - margin, pet.x + dir * dist));
@@ -869,6 +945,8 @@
           pet.facingTarget = 1;
           pet.stateElapsed = 0;
           pet.stateTimer = 1.8 + Math.random() * 2.0;
+          pet.gameHomeX = pet.x;
+          pet.gameHomeY = pet.y;
           window.petAPI.savePetPos(pet.x, pet.y);
         }
       } else if (pet.state === 'hop_prep') {
@@ -881,23 +959,28 @@
           impulseSquash(0.88, 1.15, pet.facingTarget * 1.2);
           emitParticles(pet.x, pet.y - 10, 5, 'star');
         }
-      } else if (pet.state === 'stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
+      } else if (pet.state === 'stroll' || pet.state === 'game_micro_stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
         const dx = pet.targetX - pet.x;
         const absDx = Math.abs(dx);
         const shouldStop = absDx < 8 || pet.stateElapsed > pet.stateTimer || (!pet.isCommanded && (isHovered || shouldPauseForChat() || isAiBusy));
         if (shouldStop) {
+          const wasMicro = pet.state === 'game_micro_stroll';
           pet.vx *= 0.6;
           pet.state = 'idle';
           pet.facingTarget = 1; // Face user cleanly with true heterochromia orientation when stopping!
           pet.isCommanded = false;
           pet.stateElapsed = 0;
-          pet.stateTimer = 2.0 + Math.random() * 2.6;
-          window.petAPI.savePetPos(pet.x, pet.y);
+          pet.stateTimer = wasMicro ? (9.0 + Math.random() * 6.0) : (2.0 + Math.random() * 2.6);
+          if (!wasMicro) {
+            pet.gameHomeX = pet.x;
+            pet.gameHomeY = pet.y;
+            window.petAPI.savePetPos(pet.x, pet.y);
+          }
         } else {
           const dir = Math.sign(dx);
           pet.facingTarget = dir;
-          const topSpeed = pet.state === 'dash_run' ? 215 : (pet.state === 'approach' ? 128 : 92);
-          const desiredSpeed = Math.min(topSpeed, Math.max(42, absDx * 1.6));
+          const topSpeed = pet.state === 'dash_run' ? 215 : (pet.state === 'approach' ? 128 : (pet.state === 'game_micro_stroll' ? 54 : 92));
+          const desiredSpeed = Math.min(topSpeed, Math.max(32, absDx * 1.5));
           pet.vx += (dir * desiredSpeed - pet.vx) * Math.min(1, dt * 9);
           pet.x += pet.vx * dt;
           pet.y = groundY;
@@ -1003,7 +1086,7 @@
 
       // 4. Second-order pendulum spring for body tilt & hair overlapping action (gentle, harmonized with legs)
       let targetTilt = 0;
-      if (pet.state === 'stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
+      if (pet.state === 'stroll' || pet.state === 'game_micro_stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
         const lean = pet.state === 'dash_run' ? 0.065 : 0.025;
         targetTilt = Math.sin(pet.walkPhase) * 0.032 + pet.facingTarget * lean;
       } else if (pet.state === 'music') {
@@ -1072,7 +1155,7 @@
         tLiftR = Math.max(0, sR) * 4.5;
         tSyL = 1 - Math.max(0, sL) * 0.06;
         tSyR = 1 - Math.max(0, sR) * 0.06;
-      } else if (pet.state === 'stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
+      } else if (pet.state === 'stroll' || pet.state === 'game_micro_stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
         // TRUE 90-DEGREE SIDE-PROFILE BIPEDAL STRIDE!
         // In side-facing-right coords: negative hip angle = step forward (+X), positive = push back (-X),
         // positive knee angle = natural backward calf fold (-X)!
@@ -1478,6 +1561,7 @@
       const isMovingNow =
         isDragging ||
         pet.state === 'stroll' ||
+        pet.state === 'game_micro_stroll' ||
         pet.state === 'approach' ||
         pet.state === 'dash_run' ||
         pet.state === 'airborne' ||
@@ -1617,8 +1701,29 @@
         const releaseSpeed = Math.hypot(relVx, relVy);
         const groundY = viewH - 6;
 
-        if (releaseSpeed < 160 && groundY - pet.y > 110) {
+        if (isGameMode()) {
+          // In Game Mode, stay calmly right where the user placed Gamini and anchor her small-range activity here!
+          pet.gameHomeX = pet.x;
+          pet.gameHomeY = pet.y;
+          pet.vx = 0;
+          pet.vy = 0;
+          if (groundY - pet.y > 40) {
+            pet.isFloating = true;
+            pet.floatAnchorY = pet.y;
+          } else {
+            pet.isFloating = false;
+            pet.y = groundY;
+          }
+          pet.state = 'idle';
+          pet.facingTarget = 1;
+          pet.stateElapsed = 0;
+          pet.stateTimer = 8.0 + Math.random() * 5.0;
+          impulseSquash(1.06, 0.94, 0);
+          window.petAPI.savePetPos(pet.x, pet.y);
+        } else if (releaseSpeed < 160 && groundY - pet.y > 110) {
           // Placed gently up in the air -> hover with magic starlight halo!
+          pet.gameHomeX = pet.x;
+          pet.gameHomeY = pet.y;
           pet.isFloating = true;
           pet.floatAnchorY = pet.y;
           pet.vx = 0;
@@ -1631,6 +1736,8 @@
           window.petAPI.savePetPos(pet.x, pet.y);
         } else {
           // Toss or drop with real gravity arc!
+          pet.gameHomeX = pet.x;
+          pet.gameHomeY = groundY;
           pet.isFloating = false;
           pet.vx = Math.max(-760, Math.min(760, relVx * 0.72));
           pet.vy = Math.max(-680, Math.min(480, relVy * 0.72));
@@ -1712,6 +1819,8 @@
         pet.isFloating = false;
         pet.x = viewW - 140;
         pet.y = viewH - 6;
+        pet.gameHomeX = pet.x;
+        pet.gameHomeY = pet.y;
         pet.vx = 0;
         pet.vy = 0;
         pet.state = 'idle';
@@ -1750,6 +1859,9 @@
       if (status?.bubble) {
         showBubble(status.bubble, 5600);
       }
+      if (status?.speak) {
+        speakText(status.speak);
+      }
     });
 
     // Initialize
@@ -1774,6 +1886,8 @@
       } else {
         pet.y = groundY;
       }
+      pet.gameHomeX = pet.x;
+      pet.gameHomeY = pet.y;
 
       window.petAPI.reportPetRect(getPetBounds());
       if (!isGameMode()) {

@@ -567,6 +567,8 @@ function renderSettingsView() {
   document.getElementById('cfgAutoGameDetect').checked = cfg.pet?.autoGameDetect !== false;
   document.getElementById('cfgGameMode').checked = Boolean(cfg.pet?.gameMode);
   document.getElementById('cfgBroadcastOnPet').checked = cfg.pet?.broadcastOnPet !== false;
+  document.getElementById('cfgActivitySense').checked = cfg.pet?.activitySense !== false;
+  document.getElementById('cfgVoiceEnabled').checked = cfg.pet?.voiceEnabled !== false;
   document.getElementById('cfgMiniChatMode').checked = (cfg.pet?.chatSizeMode || 'normal') === 'mini';
   document.getElementById('cfgPetWander').checked = cfg.pet?.wander !== false;
   document.getElementById('cfgAlwaysOnTop').checked = Boolean(cfg.pet?.alwaysOnTop);
@@ -828,6 +830,19 @@ document.getElementById('cfgGameMode').onchange = (e) => {
 document.getElementById('cfgBroadcastOnPet').onchange = (e) => {
   window.petAPI.saveConfig({ pet: { ...state.config.pet, broadcastOnPet: e.target.checked } });
   showToast(e.target.checked ? '已开启立绘头顶实时播报' : '已关闭立绘头顶播报');
+};
+
+document.getElementById('cfgActivitySense').onchange = (e) => {
+  window.petAPI.saveConfig({ pet: { ...state.config.pet, activitySense: e.target.checked } });
+  showToast(e.target.checked ? '👀 已开启智能场景感知（100%反作弊安全）' : '已关闭智能场景感知');
+};
+
+document.getElementById('cfgVoiceEnabled').onchange = (e) => {
+  window.petAPI.saveConfig({ pet: { ...state.config.pet, voiceEnabled: e.target.checked } });
+  if (e.target.checked) {
+    window.petAPI.setPetStatus({ speak: '嗨，语音播报已经打开啦！' });
+  }
+  showToast(e.target.checked ? '🔊 已开启 Gamini 中文语音播报' : '已静音 Gamini 语音播报');
 };
 
 document.getElementById('cfgMiniChatMode').onchange = (e) => {
