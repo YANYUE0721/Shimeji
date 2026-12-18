@@ -195,7 +195,8 @@
       transform: translate(-50%, -100%) translateY(0);
     }
 
-    #live2dCanvas {
+    #live2dCanvas,
+    #gemini39Canvas {
       position: fixed;
       inset: 0;
       width: 100vw;
@@ -209,6 +210,7 @@
 <body>
   <canvas id="stageCanvas"></canvas>
   <canvas id="live2dCanvas"></canvas>
+  <canvas id="gemini39Canvas"></canvas>
   <div id="bubble">
     <div class="bubble-text" id="bubbleText"></div>
     <div class="bubble-footer" id="bubbleFooter">
@@ -223,10 +225,12 @@
   <script src="../assets/live2d/lib/pixi.min.js"></script>
   <script src="../assets/live2d/lib/pixi-bridge.js"></script>
   <script src="../assets/live2d/lib/pixi-live2d-display.min.js"></script>
+  <script src="./gemini39Engine.js"></script>
   <script>
     const canvas = document.getElementById('stageCanvas');
     const ctx = canvas.getContext('2d');
     const live2dCanvas = document.getElementById('live2dCanvas');
+    const gemini39Canvas = document.getElementById('gemini39Canvas');
     const bubbleEl = document.getElementById('bubble');
     const bubbleTextEl = document.getElementById('bubbleText');
     const bubbleFooterEl = document.getElementById('bubbleFooter');
@@ -244,6 +248,8 @@
     const l2dState = {
       app: null,
       model: null,
+      layered39: null,
+      mode: 'layered39', // 'layered39' | 'cubism'
       loadedUrl: '',
       loadingUrl: '',
       lastError: '',
@@ -262,6 +268,9 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       if (l2dState.app) {
         l2dState.app.renderer.resize(viewW, viewH);
+      }
+      if (l2dState.layered39) {
+        l2dState.layered39.resize(viewW, viewH, dpr);
       }
     }
     resizeCanvas();
@@ -1130,9 +1139,11 @@
       const models = appState?.runtime?.live2d?.models || [];
       if (!models.length) {
         return {
-          id: 'builtin:Hiyori/Hiyori.model3.json',
-          name: 'Hiyori（内置 Live2D）',
-          url: 'gamini-l2d://builtin/Hiyori/Hiyori.model3.json',
+          id: 'builtin:ai-gemini',
+          name: 'Gemini 娘（39层 Live2D · 默认）',
+          engine: 'layered39',
+          url: '../assets/ai-gemini/rig.json',
+          baseDir: '../assets/ai-gemini/',
         };
       }
       const wanted = appState?.config?.pet?.live2dModelId;
@@ -1159,8 +1170,13 @@
     }
 
     function triggerLive2DMotion(kind = 'tap') {
+      if (!l2dState.active) return;
+      if (l2dState.mode === 'layered39' && l2dState.layered39) {
+        l2dState.layered39.triggerReaction(kind);
+        return;
+      }
       const model = l2dState.model;
-      if (!model || !l2dState.active) return;
+      if (!model) return;
       const now = performance.now();
       if (now - l2dState.lastMotionAt < 450 && kind !== 'pat') return;
       l2dState.lastMotionAt = now;
@@ -1245,28 +1261,104 @@
       }
     }
 
+    function ensureGemini39Renderer() {
+      if (l2dState.layered39) return l2dState.layered39;
+      if (typeof window.Gemini39Renderer !== 'function') return null;
+      const r = new window.Gemini39Renderer(gemini39Canvas);
+      r.resize(viewW, viewH, dpr);
+      l2dState.layered39 = r;
+      return r;
+    }
+
     function syncLive2DRuntime() {
       const wantLive2D = (appState?.config?.pet?.form || 'chibi') === 'live2d';
       l2dState.active = wantLive2D;
       if (wantLive2D) {
-        live2dCanvas.style.display = 'block';
-        const app = ensureLive2DApp();
-        if (app && !app.ticker.started) app.ticker.start();
         const info = resolveSelectedLive2DModelInfo();
-        if (info?.url) loadLive2DModelByUrl(info.url);
+        if (info?.engine === 'layered39' || info?.id === 'builtin:ai-gemini') {
+          l2dState.mode = 'layered39';
+          live2dCanvas.style.display = 'none';
+          if (l2dState.app && l2dState.app.ticker.started) {
+            l2dState.app.ticker.stop();
+          }
+          gemini39Canvas.style.display = 'block';
+          const r = ensureGemini39Renderer();
+          if (r) {
+            r.resize(viewW, viewH, dpr);
+            r.load(info.url || '../assets/ai-gemini/rig.json', info.baseDir || '../assets/ai-gemini/');
+          }
+        } else {
+          l2dState.mode = 'cubism';
+          gemini39Canvas.style.display = 'none';
+          live2dCanvas.style.display = 'block';
+          const app = ensureLive2DApp();
+          if (app && !app.ticker.started) app.ticker.start();
+          if (info?.url) loadLive2DModelByUrl(info.url);
+        }
       } else {
         live2dCanvas.style.display = 'none';
+        gemini39Canvas.style.display = 'none';
         if (l2dState.app && l2dState.app.ticker.started) {
           l2dState.app.ticker.stop();
         }
       }
     }
 
-    function updateLive2DFrame(drawFeetX, drawFeetY, now) {
-      if (!l2dState.active || !l2dState.model) return false;
+    function updateLive2DFrame(drawFeetX, drawFeetY, now, dt) {
+      if (!l2dState.active) return false;
+      const extraScale = Math.max(0.6, Math.min(1.6, Number(appState?.config?.pet?.live2dScale) || 1.0));
+      const quietGame = isGameMode() && !isHovered && !isTalking && !isAiBusy && !isDragging;
+
+      if (l2dState.mode === 'layered39') {
+        const r = l2dState.layered39;
+        if (!r || !r.ready) return false;
+        const targetH = pet.baseH * 1.12 * extraScale;
+        const isLivelyNow =
+          pet.state === 'music' ||
+          pet.state === 'celebrate' ||
+          pet.state === 'greet_wave' ||
+          pet.state === 'hungry_hop' ||
+          pet.state === 'affection_spin' ||
+          pet.state === 'comfort_hug' ||
+          aiMoodOverride === 'happy';
+        const ttsSpeaking = 'speechSynthesis' in window && window.speechSynthesis.speaking;
+        return r.render(drawFeetX, drawFeetY, targetH, {
+          now,
+          dt,
+          petX: drawFeetX,
+          petY: drawFeetY,
+          mouseX: mouse.x,
+          mouseY: mouse.y,
+          cursorRecent: now - mouse.lastMoveTime < 4800,
+          quietGame,
+          isDragging,
+          isAirborne: pet.state === 'airborne',
+          isWalking: isSideProfileMotion(),
+          walkPhase: pet.walkPhase,
+          facing: pet.facingTarget,
+          petTilt: pet.tilt,
+          isSleepy: pet.state === 'sleepy' || pet.state === 'goodnight_nap',
+          isThinking:
+            pet.state === 'study' ||
+            pet.state === 'study_focus' ||
+            pet.state === 'peek' ||
+            aiMoodOverride === 'thinking' ||
+            aiMoodOverride === 'work' ||
+            (pet.state === 'idle' && appState?.config?.mode === 'efficiency' && !isGameMode()),
+          isHappy: isLivelyNow,
+          isPout: pet.state === 'pout_stomp',
+          isTalking: isTalking || ttsSpeaking,
+          isHovered,
+          blink: joints.blink,
+          mouthOpen: joints.mouthOpen,
+          earL: joints.earL,
+          earR: joints.earR,
+        });
+      }
+
+      if (!l2dState.model) return false;
       const model = l2dState.model;
       const origH = model.internalModel?.originalHeight || 1000;
-      const extraScale = Math.max(0.6, Math.min(1.6, Number(appState?.config?.pet?.live2dScale) || 1.0));
       const targetH = pet.baseH * 1.18 * extraScale;
       const s = targetH / Math.max(1, origH);
       model.scale.set(s, s);
@@ -1277,7 +1369,6 @@
       model.rotation = (isDragging || pet.state === 'airborne') ? pet.tilt * 0.55 : pet.tilt * 0.12;
 
       // Whole-desktop smooth 60 FPS gaze tracking (head, eyes, body follow cursor naturally!)
-      const quietGame = isGameMode() && !isHovered && !isTalking && !isAiBusy && !isDragging;
       if (!quietGame && !isDragging && now - mouse.lastMoveTime < 5000) {
         model.focus(mouse.x, mouse.y);
       } else if (isSideProfileMotion()) {
@@ -2948,8 +3039,8 @@
       ctx.fill();
       ctx.restore();
 
-      // B. If Live2D Cubism 4/5 mode is active and model is loaded, update Live2D at native 60fps & skip 2D sprite!
-      if (l2dState.active && updateLive2DFrame(drawFeetX, drawFeetY, now)) {
+      // B. If Live2D mode (39-layer Gemini-chan OR Cubism 2/4/5) is active & ready, render at 60fps & skip 2D sprite!
+      if (l2dState.active && updateLive2DFrame(drawFeetX, drawFeetY, now, dt)) {
         // Draw subtle ambient particles cleanly above Live2D if needed and skip 2D sprite buffer
         for (let i = particles.length - 1; i >= 0; i--) {
           const p = particles[i];

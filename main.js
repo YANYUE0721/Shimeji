@@ -177,7 +177,22 @@ function findLive2DEntries(rootDir, prefixHost, maxDepth = 3) {
 function scanLive2DModels() {
   try { fs.mkdirSync(LIVE2D_USER_DIR, { recursive: true }); } catch {}
   const builtinRoot = path.join(__dirname, 'assets', 'live2d', 'models');
+  const gemini39Rig = path.join(__dirname, 'assets', 'ai-gemini', 'rig.json');
+  const builtinLayered = fs.existsSync(gemini39Rig)
+    ? [
+        {
+          id: 'builtin:ai-gemini',
+          name: 'Gemini 娘（39层 Live2D · 默认）',
+          source: 'builtin',
+          engine: 'layered39',
+          cubism: 39,
+          url: '../assets/ai-gemini/rig.json',
+          baseDir: '../assets/ai-gemini/',
+        },
+      ]
+    : [];
   const models = [
+    ...builtinLayered,
     ...findLive2DEntries(LIVE2D_USER_DIR, 'user', 3),
     ...findLive2DEntries(builtinRoot, 'builtin', 3),
   ];
@@ -323,7 +338,7 @@ const DEFAULT_CONFIG = {
     videoPackEnabled: true, // 启用 AI 首尾帧透明视频动作包（存在视频片段时自动以 60fps GPU 抠像播放）
     videoBgMode: 'auto', // 'auto' | 'green' | 'alpha' | 'white'
     videoChromaStrength: 0.38, // 绿幕抠像敏感度 (0.15 ~ 0.70)
-    live2dModelId: 'builtin:Hiyori/Hiyori.model3.json', // 当前激活的 Live2D 模型 ID（支持导入任意 .model3.json / .model.json）
+    live2dModelId: 'builtin:ai-gemini', // 当前激活的 Live2D 模型 ID（默认内置 39 层 Gemini 娘，并兼容 .model3.json / .model.json）
     live2dScale: 1.0, // Live2D 模型缩放微调
     chatSizeMode: 'normal', // 'mini' | 'normal' | 'expanded'
     x: null,
@@ -407,6 +422,15 @@ if (
   stateConfig.modes.casual.extraPrompt.includes('可以适度带一点可爱的语气与陪伴感')
 ) {
   stateConfig.modes.casual.extraPrompt = DEFAULT_CONFIG.modes.casual.extraPrompt;
+  migratedDefaults = true;
+}
+// One-time upgrade to the new built-in 39-layer Gemini-chan Live2D model!
+if (stateConfig.pet && !stateConfig.pet.gemini39Migrated) {
+  if (!stateConfig.pet.live2dModelId || stateConfig.pet.live2dModelId === 'builtin:Hiyori/Hiyori.model3.json') {
+    stateConfig.pet.live2dModelId = 'builtin:ai-gemini';
+  }
+  stateConfig.pet.form = 'live2d';
+  stateConfig.pet.gemini39Migrated = true;
   migratedDefaults = true;
 }
 if (migratedDefaults) {
@@ -940,7 +964,7 @@ function updateTrayMenu() {
       label: `形态切换（当前：${stateConfig.pet.form === 'live2d' ? 'Live2D 流畅模型' : (stateConfig.pet.form === 'original' ? '原画伴侣' : 'Q版萌宠')}）`,
       submenu: [
         {
-          label: 'Live2D 60帧流畅模型',
+          label: 'Live2D 60帧模型（Gemini 娘 39层）',
           type: 'radio',
           checked: stateConfig.pet.form === 'live2d',
           click: () => {
@@ -2110,7 +2134,7 @@ ipcMain.on('pet:context-menu', () => {
       label: `形态切换（当前：${stateConfig.pet.form === 'live2d' ? 'Live2D 流畅模型' : (stateConfig.pet.form === 'original' ? '原画伴侣' : 'Q版萌宠')}）`,
       submenu: [
         {
-          label: 'Live2D 60帧流畅模型',
+          label: 'Live2D 60帧模型（Gemini 娘 39层）',
           type: 'radio',
           checked: stateConfig.pet.form === 'live2d',
           click: () => {

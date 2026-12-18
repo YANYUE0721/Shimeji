@@ -643,14 +643,17 @@ function renderSettingsView() {
   const activeL2DId = cfg.pet?.live2dModelId || l2dModels[0]?.id || '';
   l2dSelect.innerHTML = l2dModels.length
     ? l2dModels
-        .map((m) => `<option value="${escapeHtml(m.id)}" ${m.id === activeL2DId ? 'selected' : ''}>${escapeHtml(m.name)} (Cubism ${m.cubism})</option>`)
+        .map((m) => {
+          const tag = m.engine === 'layered39' ? '39层 WebGL2' : `Cubism ${m.cubism}`;
+          return `<option value="${escapeHtml(m.id)}" ${m.id === activeL2DId ? 'selected' : ''}>${escapeHtml(m.name)} (${tag})</option>`;
+        })
         .join('')
     : '<option value="">暂未检测到 Live2D 模型</option>';
   const l2dStatusEl = document.getElementById('live2dStatusText');
   const userCount = l2dModels.filter((m) => m.source === 'user').length;
   l2dStatusEl.textContent = userCount > 0
-    ? `已检测到 ${userCount} 个你导入的 Live2D 模型 + 内置示例模型。原生支持眼神追视、物理摆动与口型同步。`
-    : '已内置官方 Live2D 4.0 示例模型（Hiyori），点右上角「切到 Live2D」即可立即体验，也可一键导入你现成的 .model3.json 模型！';
+    ? `已内置 39 层 Gemini 娘 Live2D（原作 ZipZipPipe，个人非商用）+ ${userCount} 个你导入的模型。支持全屏眼神追视、真实眨眼、星星眼、头发/裙摆/猫尾物理与 6 层口型同步。`
+    : '已内置 39 层 Gemini 娘 Live2D 模型（原作 ZipZipPipe，仅保留 Gemini 娘，个人非商用），自带全屏眼神追视、真实眨眼、星星眼、物理发尾与 6 层口型同步；也支持导入任意 .model3.json 模型！';
 
   document.getElementById('cfgVideoPackEnabled').checked = cfg.pet?.videoPackEnabled !== false;
   document.getElementById('cfgVideoBgMode').value = cfg.pet?.videoBgMode || 'auto';
