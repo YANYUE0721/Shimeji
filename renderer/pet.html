@@ -1104,10 +1104,16 @@
       modePillEl.classList.toggle('game-mode', gaming);
       modePillEl.classList.toggle('efficiency', !gaming && mode === 'efficiency');
 
-      if (gaming && !pet.isCommanded && !isDragging && pet.state !== 'airborne' && pet.state !== 'game_micro_stroll') {
+      if ((gaming || form === 'live2d') && !pet.isCommanded && !isDragging && pet.state !== 'airborne' && pet.state !== 'game_micro_stroll') {
         pet.state = 'idle';
         pet.vx = 0;
         pet.stateTimer = 7 + Math.random() * 5;
+      }
+      if (form === 'live2d' && !isDragging && (pet.state === 'stroll' || pet.state === 'dash_run' || pet.state === 'approach' || pet.state === 'game_micro_stroll' || pet.state === 'hop_prep' || pet.state === 'float_magic')) {
+        pet.state = 'idle';
+        pet.vx = 0;
+        pet.vy = 0;
+        pet.stateTimer = 8 + Math.random() * 5;
       }
       if (typeof syncVideoPackAssets === 'function') {
         syncVideoPackAssets(appState?.runtime?.videoPack);
@@ -2053,9 +2059,44 @@
 
     // ---------- Anthropomorphic Personality Brain ----------
     function chooseNextBehavior(forcePlayful = false) {
+      const formNow = appState?.config?.pet?.form || 'chibi';
+      const isLive2DForm = formNow === 'live2d';
       const wanderAllowed = appState?.config?.pet?.wander !== false;
 
       pet.stateElapsed = 0;
+
+      // Live2D 形态专属「静动」模式：绝不乱跑乱跳，原地呼吸、眨眼、眼神追视、轻摇发尾与表情互动！
+      if (isLive2DForm) {
+        pet.vx = 0;
+        if (forcePlayful) {
+          const shows = ['music', 'study', 'celebrate', 'peek', 'sleepy'];
+          const pick = shows[Math.floor(Math.random() * shows.length)];
+          enterBehavior(pick, true);
+          triggerLive2DMotion('happy');
+          return;
+        }
+        if (isGameMode() || shouldPauseForChat() || isAiBusy) {
+          pet.state = 'idle';
+          pet.isCommanded = false;
+          pet.stateTimer = 7.0 + Math.random() * 5.0;
+          return;
+        }
+        const rL2d = Math.random();
+        if (pet.boredom > 32 && rL2d < 0.35) {
+          enterBehavior('sleepy');
+        } else if (rL2d < 0.16) {
+          enterBehavior('music');
+        } else if (rL2d < 0.30) {
+          enterBehavior('study');
+        } else if (rL2d < 0.42) {
+          enterBehavior('peek');
+        } else {
+          pet.state = 'idle';
+          pet.isCommanded = false;
+          pet.stateTimer = 6.5 + Math.random() * 6.0;
+        }
+        return;
+      }
 
       if (!forcePlayful && isGameMode()) {
         if (!wanderAllowed || shouldPauseForChat() || isAiBusy) {
@@ -2151,6 +2192,22 @@
     }
 
     function enterBehavior(name, commanded = false) {
+      // Live2D 形态禁止任何位移跑跳动作，始终原地优雅静动
+      const isLive2DForm = (appState?.config?.pet?.form || 'chibi') === 'live2d';
+      if (
+        isLive2DForm &&
+        (name === 'stroll' ||
+          name === 'dash_run' ||
+          name === 'approach' ||
+          name === 'game_micro_stroll' ||
+          name === 'hop_prep' ||
+          name === 'float_magic' ||
+          name === 'spin_joy')
+      ) {
+        pet.vx = 0;
+        pet.vy = 0;
+        name = commanded ? 'celebrate' : 'idle';
+      }
       pet.state = name;
       pet.stateElapsed = 0;
       pet.isCommanded = Boolean(commanded);
@@ -2388,7 +2445,8 @@
           pet.y += (groundY - pet.y) * Math.min(1, dt * 12);
           pet.isGrounded = true;
         } else {
-          pet.y = pet.floatAnchorY + Math.sin(now * 0.0026) * 7;
+          const isLive2DNow = (appState?.config?.pet?.form || 'chibi') === 'live2d';
+          pet.y = isLive2DNow ? pet.floatAnchorY : (pet.floatAnchorY + Math.sin(now * 0.0026) * 7);
         }
 
         // State-specific ambient particles
@@ -2420,8 +2478,9 @@
           const distToMouse = Math.hypot(mouse.x - pet.x, mouse.y - (pet.y - pet.baseH * 0.5));
           if (distToMouse < 340 && now - mouse.lastMoveTime < 1400) {
             pet.facingTarget = mouse.x >= pet.x ? 1 : -1;
-            // If user playfully waves mouse nearby, Gamini walks over curiously!
-            if (mouse.teaseScore > 55 && distToMouse > 110 && !pet.isFloating && appState?.config?.pet?.wander !== false) {
+            // If user playfully waves mouse nearby, non-Live2D Gamini walks over curiously (Live2D stays poised & gazes!)
+            const isLive2DNow = (appState?.config?.pet?.form || 'chibi') === 'live2d';
+            if (!isLive2DNow && mouse.teaseScore > 55 && distToMouse > 110 && !pet.isFloating && appState?.config?.pet?.wander !== false) {
               mouse.teaseScore = 0;
               enterBehavior('approach');
             }
@@ -3522,8 +3581,8 @@
         const releaseSpeed = Math.hypot(relVx, relVy);
         const groundY = viewH - 6;
 
-        if (isGameMode()) {
-          // In Game Mode, stay calmly right where the user placed Gamini and anchor her small-range activity here!
+        if (isGameMode() || (appState?.config?.pet?.form || 'chibi') === 'live2d') {
+          // In Game Mode or Live2D stationary mode, stay calmly right where the user placed Gamini!
           pet.gameHomeX = pet.x;
           pet.gameHomeY = pet.y;
           pet.vx = 0;
