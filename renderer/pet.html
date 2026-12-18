@@ -194,10 +194,21 @@
       opacity: 1;
       transform: translate(-50%, -100%) translateY(0);
     }
+
+    #live2dCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: none;
+      pointer-events: none;
+      z-index: 2;
+    }
   </style>
 </head>
 <body>
   <canvas id="stageCanvas"></canvas>
+  <canvas id="live2dCanvas"></canvas>
   <div id="bubble">
     <div class="bubble-text" id="bubbleText"></div>
     <div class="bubble-footer" id="bubbleFooter">
@@ -207,9 +218,15 @@
   </div>
   <div id="modePill">自由闲聊</div>
 
+  <script src="../assets/live2d/lib/live2dcubismcore.min.js"></script>
+  <script src="../assets/live2d/lib/live2d.min.js"></script>
+  <script src="../assets/live2d/lib/pixi.min.js"></script>
+  <script src="../assets/live2d/lib/pixi-bridge.js"></script>
+  <script src="../assets/live2d/lib/pixi-live2d-display.min.js"></script>
   <script>
     const canvas = document.getElementById('stageCanvas');
     const ctx = canvas.getContext('2d');
+    const live2dCanvas = document.getElementById('live2dCanvas');
     const bubbleEl = document.getElementById('bubble');
     const bubbleTextEl = document.getElementById('bubbleText');
     const bubbleFooterEl = document.getElementById('bubbleFooter');
@@ -233,6 +250,9 @@
       canvas.width = Math.round(viewW * dpr);
       canvas.height = Math.round(viewH * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (typeof l2dState !== 'undefined' && l2dState.app) {
+        l2dState.app.renderer.resize(viewW, viewH);
+      }
     }
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
@@ -1023,7 +1043,10 @@
       if (!appState) return;
       const form = appState.config.pet?.form || 'chibi';
       const scale = Math.max(0.6, Math.min(1.5, Number(appState.config.pet?.scale) || 1.0));
-      if (form === 'original') {
+      if (form === 'live2d') {
+        pet.baseW = 210 * scale;
+        pet.baseH = 300 * scale;
+      } else if (form === 'original') {
         pet.baseW = 196 * scale;
         pet.baseH = 276 * scale;
       } else {
@@ -1061,6 +1084,200 @@
       if (typeof syncVideoPackAssets === 'function') {
         syncVideoPackAssets(appState?.runtime?.videoPack);
       }
+      if (typeof syncLive2DRuntime === 'function') {
+        syncLive2DRuntime();
+      }
+    }
+
+    // ---------- 60 FPS Live2D Cubism 2/4/5 Engine (PixiJS + Real Physics, Gaze, Lip-Sync & Motions!) ----------
+    const l2dState = {
+      app: null,
+      model: null,
+      loadedUrl: '',
+      loadingUrl: '',
+      lastError: '',
+      active: false,
+      lastMotionAt: 0,
+    };
+
+    function ensureLive2DApp() {
+      if (l2dState.app) return l2dState.app;
+      if (typeof PIXI === 'undefined' || !PIXI.live2d || !PIXI.live2d.Live2DModel) return null;
+      l2dState.app = new PIXI.Application({
+        view: live2dCanvas,
+        width: viewW,
+        height: viewH,
+        transparent: true,
+        backgroundAlpha: 0,
+        autoDensity: true,
+        resolution: window.devicePixelRatio || 1,
+        antialias: true,
+        autoStart: true,
+      });
+      return l2dState.app;
+    }
+
+    function resolveSelectedLive2DModelInfo() {
+      const models = appState?.runtime?.live2d?.models || [];
+      if (!models.length) {
+        return {
+          id: 'builtin:Hiyori/Hiyori.model3.json',
+          name: 'Hiyori（内置 Live2D）',
+          url: 'gamini-l2d://builtin/Hiyori/Hiyori.model3.json',
+        };
+      }
+      const wanted = appState?.config?.pet?.live2dModelId;
+      return models.find((m) => m.id === wanted) || models[0];
+    }
+
+    function applyLive2DParam(coreModel, id4, id2, value, additive = false) {
+      if (!coreModel) return;
+      try {
+        if (typeof coreModel.setParameterValueById === 'function') {
+          if (additive && typeof coreModel.addParameterValueById === 'function') {
+            coreModel.addParameterValueById(id4, value);
+          } else {
+            coreModel.setParameterValueById(id4, value);
+          }
+        } else if (typeof coreModel.setParamFloat === 'function') {
+          if (additive && typeof coreModel.addToParamFloat === 'function') {
+            coreModel.addToParamFloat(id2, value);
+          } else {
+            coreModel.setParamFloat(id2, value);
+          }
+        }
+      } catch {}
+    }
+
+    function triggerLive2DMotion(kind = 'tap') {
+      const model = l2dState.model;
+      if (!model || !l2dState.active) return;
+      const now = performance.now();
+      if (now - l2dState.lastMotionAt < 450 && kind !== 'pat') return;
+      l2dState.lastMotionAt = now;
+      try {
+        const defs = model.internalModel?.motionManager?.definitions || {};
+        const groups = Object.keys(defs);
+        if (!groups.length) return;
+        const pickGroup = (candidates) => candidates.find((c) => groups.includes(c));
+        let group = null;
+        if (kind === 'idle') {
+          group = pickGroup(['Idle', 'idle', '']) || groups[0];
+        } else {
+          group =
+            pickGroup(['TapBody', 'Tap', 'Flick', 'FlickHead', 'Happy', 'Shake', 'TapHead']) ||
+            groups.find((g) => g.toLowerCase() !== 'idle') ||
+            groups[0];
+        }
+        const priority = PIXI.live2d.MotionPriority ? PIXI.live2d.MotionPriority.NORMAL : 2;
+        if (group !== null && group !== undefined) {
+          model.motion(group, undefined, priority).catch?.(() => {});
+        }
+        // Optionally cycle expression if available
+        if ((kind === 'pat' || kind === 'happy') && typeof model.expression === 'function') {
+          const exps = model.internalModel?.motionManager?.expressionManager?.definitions;
+          if (Array.isArray(exps) && exps.length > 0) {
+            model.expression().catch?.(() => {});
+          }
+        }
+      } catch {}
+    }
+
+    async function loadLive2DModelByUrl(url) {
+      if (!url || l2dState.loadedUrl === url || l2dState.loadingUrl === url) return;
+      const app = ensureLive2DApp();
+      if (!app) {
+        l2dState.lastError = 'Live2D 运行库未就绪';
+        return;
+      }
+      l2dState.loadingUrl = url;
+      l2dState.lastError = '';
+      try {
+        const nextModel = await PIXI.live2d.Live2DModel.from(url, {
+          autoInteract: false,
+          autoUpdate: true,
+        });
+        // Discard stale load if user switched models while loading
+        if (l2dState.loadingUrl !== url) {
+          nextModel.destroy();
+          return;
+        }
+        if (l2dState.model) {
+          app.stage.removeChild(l2dState.model);
+          l2dState.model.destroy();
+          l2dState.model = null;
+        }
+        nextModel.anchor.set(0.5, 0.96);
+        // Hook per-frame Cubism parameter update for real-time lip-sync & smooth walking turn!
+        if (nextModel.internalModel && typeof nextModel.internalModel.on === 'function') {
+          nextModel.internalModel.on('beforeModelUpdate', () => {
+            const core = nextModel.internalModel?.coreModel;
+            if (!core) return;
+            if (joints.mouthOpen > 0.05) {
+              applyLive2DParam(core, 'ParamMouthOpenY', 'PARAM_MOUTH_OPEN_Y', Math.min(1, joints.mouthOpen * 1.15), false);
+            }
+            if (isSideProfileMotion()) {
+              const dir = pet.facingTarget >= 0 ? 1 : -1;
+              applyLive2DParam(core, 'ParamBodyAngleX', 'PARAM_BODY_ANGLE_X', dir * 7.5, true);
+              applyLive2DParam(core, 'ParamAngleX', 'PARAM_ANGLE_X', dir * 16.0, true);
+            }
+          });
+        }
+        app.stage.addChild(nextModel);
+        l2dState.model = nextModel;
+        l2dState.loadedUrl = url;
+        l2dState.loadingUrl = '';
+        triggerLive2DMotion('tap');
+      } catch (err) {
+        console.error('Failed loading Live2D model:', url, err);
+        l2dState.lastError = err.message || String(err);
+        l2dState.loadingUrl = '';
+      }
+    }
+
+    function syncLive2DRuntime() {
+      const wantLive2D = (appState?.config?.pet?.form || 'chibi') === 'live2d';
+      l2dState.active = wantLive2D;
+      if (wantLive2D) {
+        live2dCanvas.style.display = 'block';
+        const app = ensureLive2DApp();
+        if (app && !app.ticker.started) app.ticker.start();
+        const info = resolveSelectedLive2DModelInfo();
+        if (info?.url) loadLive2DModelByUrl(info.url);
+      } else {
+        live2dCanvas.style.display = 'none';
+        if (l2dState.app && l2dState.app.ticker.started) {
+          l2dState.app.ticker.stop();
+        }
+      }
+    }
+
+    function updateLive2DFrame(drawFeetX, drawFeetY, now) {
+      if (!l2dState.active || !l2dState.model) return false;
+      const model = l2dState.model;
+      const origH = model.internalModel?.originalHeight || 1000;
+      const extraScale = Math.max(0.6, Math.min(1.6, Number(appState?.config?.pet?.live2dScale) || 1.0));
+      const targetH = pet.baseH * 1.18 * extraScale;
+      const s = targetH / Math.max(1, origH);
+      model.scale.set(s, s);
+
+      // Gentle walking bounce so feet feel alive on taskbar
+      const walkBob = isSideProfileMotion() ? -Math.abs(Math.sin(pet.walkPhase)) * 5.5 : 0;
+      model.position.set(drawFeetX, drawFeetY + 6 + walkBob);
+      model.rotation = (isDragging || pet.state === 'airborne') ? pet.tilt * 0.55 : pet.tilt * 0.12;
+
+      // Whole-desktop smooth 60 FPS gaze tracking (head, eyes, body follow cursor naturally!)
+      const quietGame = isGameMode() && !isHovered && !isTalking && !isAiBusy && !isDragging;
+      if (!quietGame && !isDragging && now - mouse.lastMoveTime < 5000) {
+        model.focus(mouse.x, mouse.y);
+      } else if (isSideProfileMotion()) {
+        model.focus(drawFeetX + (pet.facingTarget >= 0 ? 280 : -280), drawFeetY - targetH * 0.65);
+      } else {
+        // Calm gentle idle gaze back toward user
+        const swayX = Math.sin(now * 0.0008) * 60;
+        model.focus(drawFeetX + swayX, drawFeetY - targetH * 0.65);
+      }
+      return true;
     }
 
     // ---------- 60 FPS WebGL2 GPU Chroma-Key Video Action Pack Engine ----------
@@ -2686,7 +2903,32 @@
       ctx.fill();
       ctx.restore();
 
-      // B. Magic / Thinking spinning halo (only for chibi magic/thinking; keep Original modern & clean!)
+      // B. If Live2D Cubism 4/5 mode is active and model is loaded, update Live2D at native 60fps & skip 2D sprite!
+      if (l2dState.active && updateLive2DFrame(drawFeetX, drawFeetY, now)) {
+        // Draw subtle ambient particles cleanly above Live2D if needed and skip 2D sprite buffer
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.life += dt;
+          if (p.life >= p.maxLife) {
+            particles.splice(i, 1);
+            continue;
+          }
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 28 * dt;
+          const progress = p.life / p.maxLife;
+          const alpha = progress < 0.2 ? progress / 0.2 : Math.max(0, 1 - (progress - 0.2) / 0.8);
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.font = `700 ${Math.round(p.size)}px "Segoe UI", sans-serif`;
+          ctx.fillStyle = p.color;
+          ctx.fillText(p.char, p.x, p.y);
+          ctx.restore();
+        }
+        return;
+      }
+
+      // B2. Magic / Thinking spinning halo (only for chibi magic/thinking; keep Original modern & clean!)
       if (!isOrigForm && (aiMoodOverride === 'thinking' || pet.state === 'float_magic' || pet.state === 'study_focus' || pet.isFloating)) {
         ctx.save();
         ctx.translate(drawFeetX, drawFeetY - h * 0.56);
@@ -3200,6 +3442,7 @@
       pet.affection++;
       pet.boredom = 0;
       enterBehavior('celebrate');
+      triggerLive2DMotion('pat');
       const sweetLines = [
         '诶嘿～摸摸头能量 +1',
         '呼噜呼噜…最喜欢被你摸头啦 ♡',
@@ -3248,6 +3491,7 @@
       if (status?.action === 'random-show') {
         pet.forcedPackAction = null;
         pet.forcedPackTimer = 0;
+        if (l2dState.active) triggerLive2DMotion('tap');
         chooseNextBehavior(true);
         return;
       }
@@ -3284,6 +3528,7 @@
       }
       if (status?.semanticAction) {
         enterBehavior(status.semanticAction, true);
+        if (l2dState.active) triggerLive2DMotion(status.semanticAction === 'celebrate' ? 'happy' : 'tap');
       }
       if (status?.state) {
         isAiBusy = status.state === 'thinking';

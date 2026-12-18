@@ -224,7 +224,9 @@ function renderHeaderAndTheme() {
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-chat'));
   }
 
-  btnToggleForm.textContent = cfg.pet?.form === 'original' ? '切 Q版' : '切 原画';
+  const curForm = cfg.pet?.form || 'chibi';
+  btnToggleForm.textContent = curForm === 'live2d' ? '切 Q版' : (curForm === 'original' ? '切 Live2D' : '切 原画');
+  btnToggleForm.title = '循环切换：Q版 / 原画 / Live2D 60帧模型';
   btnQuickTheme.title = isDark ? '切换为纯白主题' : '切换为深黑主题';
   btnMiniMode.title = isMini ? '展开完整聊天面板' : '收窄为迷你输入条';
   btnExpand.classList.toggle('is-expanded', sizeMode === 'expanded');
@@ -629,6 +631,27 @@ function renderSettingsView() {
     weatherStatusEl.textContent = '正在获取实时天气…（留空城市会自动定位）';
   }
 
+  const isLive2D = cfg.pet?.form === 'live2d';
+  const btnActL2D = document.getElementById('btnActivateLive2D');
+  btnActL2D.textContent = isLive2D ? 'Live2D 运行中' : '切到 Live2D';
+  btnActL2D.classList.toggle('primary', !isLive2D);
+  const l2dScale = Number(cfg.pet?.live2dScale ?? 1.0);
+  document.getElementById('cfgLive2DScale').value = l2dScale;
+  document.getElementById('lblLive2DScale').textContent = `${Math.round(l2dScale * 100)}%`;
+  const l2dSelect = document.getElementById('cfgLive2DModel');
+  const l2dModels = state.runtime?.live2d?.models || [];
+  const activeL2DId = cfg.pet?.live2dModelId || l2dModels[0]?.id || '';
+  l2dSelect.innerHTML = l2dModels.length
+    ? l2dModels
+        .map((m) => `<option value="${escapeHtml(m.id)}" ${m.id === activeL2DId ? 'selected' : ''}>${escapeHtml(m.name)} (Cubism ${m.cubism})</option>`)
+        .join('')
+    : '<option value="">暂未检测到 Live2D 模型</option>';
+  const l2dStatusEl = document.getElementById('live2dStatusText');
+  const userCount = l2dModels.filter((m) => m.source === 'user').length;
+  l2dStatusEl.textContent = userCount > 0
+    ? `已检测到 ${userCount} 个你导入的 Live2D 模型 + 内置示例模型。原生支持眼神追视、物理摆动与口型同步。`
+    : '已内置官方 Live2D 4.0 示例模型（Hiyori），点右上角「切到 Live2D」即可立即体验，也可一键导入你现成的 .model3.json 模型！';
+
   document.getElementById('cfgVideoPackEnabled').checked = cfg.pet?.videoPackEnabled !== false;
   document.getElementById('cfgVideoBgMode').value = cfg.pet?.videoBgMode || 'auto';
   const chromaVal = Number(cfg.pet?.videoChromaStrength ?? 0.38);
@@ -700,9 +723,15 @@ btnModeEfficiency.onclick = () => {
 };
 
 btnToggleForm.onclick = () => {
-  const nextForm = state.config.pet.form === 'original' ? 'chibi' : 'original';
+  const cur = state.config.pet.form || 'chibi';
+  const nextForm = cur === 'chibi' ? 'original' : (cur === 'original' ? 'live2d' : 'chibi');
   window.petAPI.saveConfig({ pet: { ...state.config.pet, form: nextForm } });
-  showToast(nextForm === 'original' ? '桌宠已切换为原画桌面伴侣（坐姿多姿态）' : '桌宠已切换为 Q 版萌宠立绘');
+  const msgMap = {
+    chibi: '已切换为 Q 版萌宠立绘',
+    original: '已切换为原画桌面伴侣',
+    live2d: '已切换为 Live2D 60帧流畅模型',
+  };
+  showToast(msgMap[nextForm]);
 };
 
 btnQuickModel.onclick = () => {
@@ -955,6 +984,47 @@ document.getElementById('btnRefreshWeather').onclick = async () => {
     btn.disabled = false;
     btn.textContent = '立即刷新';
   }
+};
+
+document.getElementById('btnActivateLive2D').onclick = () => {
+  const nextForm = state.config.pet?.form === 'live2d' ? 'original' : 'live2d';
+  window.petAPI.saveConfig({ pet: { ...state.config.pet, form: nextForm } });
+  showToast(nextForm === 'live2d' ? '已切换至 Live2D 60帧流畅模型' : '已切回原画桌面伴侣');
+};
+
+document.getElementById('cfgLive2DModel').onchange = (e) => {
+  if (!e.target.value) return;
+  window.petAPI.saveConfig({
+    pet: { ...state.config.pet, live2dModelId: e.target.value, form: 'live2d' },
+  });
+  showToast('正在切换 Live2D 模型…');
+};
+
+document.getElementById('cfgLive2DScale').oninput = (e) => {
+  document.getElementById('lblLive2DScale').textContent = `${Math.round(Number(e.target.value) * 100)}%`;
+};
+document.getElementById('cfgLive2DScale').onchange = (e) => {
+  window.petAPI.saveConfig({ pet: { ...state.config.pet, live2dScale: Number(e.target.value) } });
+};
+
+document.getElementById('btnImportLive2D').onclick = async () => {
+  try {
+    const res = await window.petAPI.importLive2D();
+    if (!res.canceled) {
+      showToast(`已导入并启用 Live2D 模型：${res.model?.name || '自定义模型'}`);
+    }
+  } catch (err) {
+    showToast(err.message || '导入 Live2D 模型失败');
+  }
+};
+
+document.getElementById('btnOpenLive2DDir').onclick = () => {
+  window.petAPI.openLive2DDir();
+};
+
+document.getElementById('btnRescanLive2D').onclick = async () => {
+  const res = await window.petAPI.scanLive2D();
+  showToast(`已扫描到 ${res?.models?.length || 0} 个可用 Live2D 模型`);
 };
 
 document.getElementById('cfgVideoPackEnabled').onchange = (e) => {

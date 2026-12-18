@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld('petAPI', {
   openVideoPackDir: () => ipcRenderer.invoke('videopack:open-dir'),
   exportVideoKit: () => ipcRenderer.invoke('videopack:export-kit'),
   importVideoClip: (slot) => ipcRenderer.invoke('videopack:import-clip', slot),
+  scanLive2D: () => ipcRenderer.invoke('live2d:scan'),
+  importLive2D: () => ipcRenderer.invoke('live2d:import'),
+  openLive2DDir: () => ipcRenderer.invoke('live2d:open-dir'),
 
   // Chat streaming
   sendChat: (payload) => ipcRenderer.invoke('chat:send', payload),

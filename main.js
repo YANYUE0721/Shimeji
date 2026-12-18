@@ -1,8 +1,22 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, screen, dialog, shell, nativeImage, net } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, screen, dialog, shell, nativeImage, net, protocol } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
+
+// Register custom local protocol BEFORE app.whenReady() so Live2D Cubism fetch() loads both built-in & user models with zero CORS/file:// issues!
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'gamini-l2d',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      bypassCSP: true,
+    },
+  },
+]);
 
 // Ensure single instance
 const gotLock = app.requestSingleInstanceLock();
@@ -83,6 +97,108 @@ const VIDEO_SLOTS = [
   'sleep',
 ];
 let videoPackState = { dir: VIDEO_PACK_DIR, count: 0, slots: {}, version: Date.now() };
+const LIVE2D_USER_DIR = path.join(DATA_DIR, 'live2d');
+let live2dModelsState = { dir: LIVE2D_USER_DIR, models: [], version: Date.now() };
+
+function getMimeType(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  const map = {
+    '.json': 'application/json; charset=utf-8',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.moc3': 'application/octet-stream',
+    '.moc': 'application/octet-stream',
+    '.mtn': 'text/plain; charset=utf-8',
+    '.wav': 'audio/wav',
+    '.mp3': 'audio/mpeg',
+    '.ogg': 'audio/ogg',
+  };
+  return map[ext] || 'application/octet-stream';
+}
+
+function registerLive2DProtocol() {
+  protocol.handle('gamini-l2d', (request) => {
+    try {
+      const u = new URL(request.url);
+      const host = u.hostname; // 'builtin' | 'user'
+      const rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
+      const baseRoot = host === 'user' ? LIVE2D_USER_DIR : path.join(__dirname, 'assets', 'live2d', 'models');
+      const resolved = path.resolve(baseRoot, rel);
+      const safeRoot = path.resolve(baseRoot);
+      if (!resolved.startsWith(safeRoot) || !fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+        return new Response('Not Found', { status: 404 });
+      }
+      const data = fs.readFileSync(resolved);
+      return new Response(data, {
+        status: 200,
+        headers: {
+          'Content-Type': getMimeType(resolved),
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-cache',
+        },
+      });
+    } catch (err) {
+      return new Response(String(err.message || err), { status: 500 });
+    }
+  });
+}
+
+function findLive2DEntries(rootDir, prefixHost, maxDepth = 3) {
+  const found = [];
+  const walk = (dir, depth) => {
+    if (depth > maxDepth || !fs.existsSync(dir)) return;
+    let items = [];
+    try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const it of items) {
+      const full = path.join(dir, it.name);
+      if (it.isDirectory()) {
+        walk(full, depth + 1);
+      } else if (it.isFile() && /\.(model3|model)\.json$/i.test(it.name)) {
+        const relPosix = path.relative(rootDir, full).split(path.sep).map(encodeURIComponent).join('/');
+        const baseName = it.name.replace(/\.(model3|model)\.json$/i, '');
+        const parentName = path.basename(path.dirname(full));
+        const label = baseName === 'model' || baseName === 'index' ? parentName : baseName;
+        found.push({
+          id: `${prefixHost}:${relPosix}`,
+          name: prefixHost === 'builtin' ? `${label}（内置 Live2D）` : label,
+          source: prefixHost,
+          cubism: /\.model3\.json$/i.test(it.name) ? 4 : 2,
+          url: `gamini-l2d://${prefixHost}/${relPosix}`,
+        });
+      }
+    }
+  };
+  walk(rootDir, 0);
+  return found;
+}
+
+function scanLive2DModels() {
+  try { fs.mkdirSync(LIVE2D_USER_DIR, { recursive: true }); } catch {}
+  const builtinRoot = path.join(__dirname, 'assets', 'live2d', 'models');
+  const models = [
+    ...findLive2DEntries(LIVE2D_USER_DIR, 'user', 3),
+    ...findLive2DEntries(builtinRoot, 'builtin', 3),
+  ];
+  live2dModelsState = { dir: LIVE2D_USER_DIR, models, version: Date.now() };
+  if (models.length > 0 && !models.some((m) => m.id === stateConfig?.pet?.live2dModelId)) {
+    if (stateConfig?.pet) {
+      stateConfig.pet.live2dModelId = models[0].id;
+    }
+  }
+  return live2dModelsState;
+}
+
+function copyDirRecursive(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const it of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, it.name);
+    const d = path.join(dst, it.name);
+    if (it.isDirectory()) copyDirRecursive(s, d);
+    else if (it.isFile()) fs.copyFileSync(s, d);
+  }
+}
 
 function ensureVideoPackKit(overwrite = false) {
   try {
@@ -207,6 +323,8 @@ const DEFAULT_CONFIG = {
     videoPackEnabled: true, // 启用 AI 首尾帧透明视频动作包（存在视频片段时自动以 60fps GPU 抠像播放）
     videoBgMode: 'auto', // 'auto' | 'green' | 'alpha' | 'white'
     videoChromaStrength: 0.38, // 绿幕抠像敏感度 (0.15 ~ 0.70)
+    live2dModelId: 'builtin:Hiyori/Hiyori.model3.json', // 当前激活的 Live2D 模型 ID（支持导入任意 .model3.json / .model.json）
+    live2dScale: 1.0, // Live2D 模型缩放微调
     chatSizeMode: 'normal', // 'mini' | 'normal' | 'expanded'
     x: null,
     y: null,
@@ -304,6 +422,9 @@ if (!fs.existsSync(FILES.memory)) writeJson(FILES.memory, stateMemory);
 
 function getPetVisualSize(form, scale) {
   const s = Math.max(0.6, Math.min(1.5, Number(scale) || 1.0));
+  if (form === 'live2d') {
+    return { width: Math.round(230 * s), height: Math.round(310 * s) };
+  }
   if (form === 'original') {
     return { width: Math.round(180 * s), height: Math.round(280 * s) };
   }
@@ -428,6 +549,7 @@ function broadcastState() {
       weather: stateConfig.pet?.weatherEnabled !== false ? currentWeather : null,
       weatherError: stateConfig.pet?.weatherEnabled !== false ? weatherLastError : '',
       videoPack: videoPackState,
+      live2d: live2dModelsState,
     },
   };
   if (petWindow && !petWindow.isDestroyed()) {
@@ -815,13 +937,42 @@ function updateTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: `形态：${stateConfig.pet.form === 'chibi' ? 'Q版萌宠（切原画伴侣）' : '原画伴侣（切Q版萌宠）'}`,
-      click: () => {
-        stateConfig.pet.form = stateConfig.pet.form === 'chibi' ? 'original' : 'chibi';
-        applyPetSize();
-        writeJson(FILES.config, stateConfig);
-        broadcastState();
-      },
+      label: `形态切换（当前：${stateConfig.pet.form === 'live2d' ? 'Live2D 流畅模型' : (stateConfig.pet.form === 'original' ? '原画伴侣' : 'Q版萌宠')}）`,
+      submenu: [
+        {
+          label: 'Live2D 60帧流畅模型',
+          type: 'radio',
+          checked: stateConfig.pet.form === 'live2d',
+          click: () => {
+            stateConfig.pet.form = 'live2d';
+            applyPetSize();
+            writeJson(FILES.config, stateConfig);
+            broadcastState();
+          },
+        },
+        {
+          label: '原画伴侣（西装圆眼镜）',
+          type: 'radio',
+          checked: stateConfig.pet.form === 'original',
+          click: () => {
+            stateConfig.pet.form = 'original';
+            applyPetSize();
+            writeJson(FILES.config, stateConfig);
+            broadcastState();
+          },
+        },
+        {
+          label: 'Q版萌宠立绘',
+          type: 'radio',
+          checked: stateConfig.pet.form === 'chibi',
+          click: () => {
+            stateConfig.pet.form = 'chibi';
+            applyPetSize();
+            writeJson(FILES.config, stateConfig);
+            broadcastState();
+          },
+        },
+      ],
     },
     {
       label: `模式：${stateConfig.mode === 'casual' ? '自由闲聊（切效率助手）' : '效率助手（切自由闲聊）'}`,
@@ -1647,8 +1798,56 @@ ipcMain.handle('state:get', () => ({
     weather: stateConfig.pet?.weatherEnabled !== false ? currentWeather : null,
     weatherError: stateConfig.pet?.weatherEnabled !== false ? weatherLastError : '',
     videoPack: videoPackState,
+    live2d: live2dModelsState,
   },
 }));
+
+ipcMain.handle('live2d:scan', () => {
+  const res = scanLive2DModels();
+  broadcastState();
+  return res;
+});
+
+ipcMain.handle('live2d:open-dir', () => {
+  try { fs.mkdirSync(LIVE2D_USER_DIR, { recursive: true }); } catch {}
+  shell.openPath(LIVE2D_USER_DIR);
+  return LIVE2D_USER_DIR;
+});
+
+ipcMain.handle('live2d:import', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(chatWindow || petWindow, {
+    title: '选择 Live2D 模型入口文件 (*.model3.json 或 *.model.json)',
+    filters: [{ name: 'Live2D 模型描述文件', extensions: ['json'] }],
+    properties: ['openFile'],
+  });
+  if (canceled || !filePaths || !filePaths[0]) return { canceled: true };
+  const pickedFile = filePaths[0];
+  if (!/\.(model3|model)\.json$/i.test(pickedFile)) {
+    throw new Error('请选择以 .model3.json（Cubism 3/4/5）或 .model.json（Cubism 2）结尾的模型文件');
+  }
+
+  const srcDir = path.dirname(pickedFile);
+  const entryName = path.basename(pickedFile);
+  const folderName = path.basename(srcDir).replace(/[<>:"/\\|?*]/g, '_') || `model_${Date.now()}`;
+  const destDir = path.join(LIVE2D_USER_DIR, folderName);
+
+  // Copy entire model folder if not already inside StarlightPet_Data/live2d
+  if (path.resolve(srcDir) !== path.resolve(destDir)) {
+    copyDirRecursive(srcDir, destDir);
+  }
+
+  const res = scanLive2DModels();
+  const relPosix = path.relative(LIVE2D_USER_DIR, path.join(destDir, entryName)).split(path.sep).map(encodeURIComponent).join('/');
+  const targetId = `user:${relPosix}`;
+  const matched = res.models.find((m) => m.id === targetId) || res.models[0];
+  if (matched) {
+    stateConfig.pet.live2dModelId = matched.id;
+    stateConfig.pet.form = 'live2d';
+    writeJson(FILES.config, stateConfig);
+  }
+  broadcastState();
+  return { canceled: false, model: matched, live2d: res };
+});
 
 ipcMain.handle('videopack:scan', () => {
   const res = scanVideoPack();
@@ -1908,13 +2107,42 @@ ipcMain.on('pet:context-menu', () => {
     },
     { type: 'separator' },
     {
-      label: stateConfig.pet.form === 'chibi' ? '切换为：原画桌面伴侣（坐姿多姿态）' : '切换为：Q版萌宠立绘',
-      click: () => {
-        stateConfig.pet.form = stateConfig.pet.form === 'chibi' ? 'original' : 'chibi';
-        applyPetSize();
-        writeJson(FILES.config, stateConfig);
-        broadcastState();
-      },
+      label: `形态切换（当前：${stateConfig.pet.form === 'live2d' ? 'Live2D 流畅模型' : (stateConfig.pet.form === 'original' ? '原画伴侣' : 'Q版萌宠')}）`,
+      submenu: [
+        {
+          label: 'Live2D 60帧流畅模型',
+          type: 'radio',
+          checked: stateConfig.pet.form === 'live2d',
+          click: () => {
+            stateConfig.pet.form = 'live2d';
+            applyPetSize();
+            writeJson(FILES.config, stateConfig);
+            broadcastState();
+          },
+        },
+        {
+          label: '原画伴侣（西装圆眼镜）',
+          type: 'radio',
+          checked: stateConfig.pet.form === 'original',
+          click: () => {
+            stateConfig.pet.form = 'original';
+            applyPetSize();
+            writeJson(FILES.config, stateConfig);
+            broadcastState();
+          },
+        },
+        {
+          label: 'Q版萌宠立绘',
+          type: 'radio',
+          checked: stateConfig.pet.form === 'chibi',
+          click: () => {
+            stateConfig.pet.form = 'chibi';
+            applyPetSize();
+            writeJson(FILES.config, stateConfig);
+            broadcastState();
+          },
+        },
+      ],
     },
     {
       label: stateConfig.mode === 'casual' ? '切换为：效率助手模式' : '切换为：自由闲聊模式',
@@ -2343,7 +2571,9 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
+  registerLive2DProtocol();
   scanVideoPack();
+  scanLive2DModels();
   createPetWindow();
   createChatWindow();
   createTray();

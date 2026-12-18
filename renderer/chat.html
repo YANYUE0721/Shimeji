@@ -258,6 +258,27 @@
 
         <div class="panel-card">
           <h4>
+            <span>Live2D 60帧流畅模型</span>
+            <button class="btn primary" id="btnActivateLive2D">切到 Live2D</button>
+          </h4>
+          <p class="hint" id="live2dStatusText">原生支持 Cubism 2 / 3 / 4 / 5 模型（.model3.json / .model.json），自带全屏眼神追视、物理头发、平滑动作与说话口型同步。</p>
+          <div class="field">
+            <label>当前 Live2D 模型</label>
+            <select class="select-input" id="cfgLive2DModel"></select>
+          </div>
+          <div class="field">
+            <label><span>Live2D 尺寸微调</span><strong id="lblLive2DScale">100%</strong></label>
+            <input type="range" id="cfgLive2DScale" min="0.6" max="1.6" step="0.05" value="1.0" />
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" id="btnImportLive2D">导入 Live2D 模型</button>
+            <button class="btn" id="btnOpenLive2DDir">打开模型目录</button>
+            <button class="btn" id="btnRescanLive2D">重新扫描</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4>
             <span>视频动作包（流畅动画）</span>
             <button class="btn" id="btnRescanVideoPack">重新扫描</button>
           </h4>
