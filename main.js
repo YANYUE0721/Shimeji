@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, Tray, Menu, screen, dialog, shell, nativeIm
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
+const { pathToFileURL } = require('url');
 
 // Ensure single instance
 const gotLock = app.requestSingleInstanceLock();
@@ -67,6 +68,81 @@ function resolveDataDir() {
 }
 
 const DATA_DIR = resolveDataDir();
+const VIDEO_PACK_DIR = path.join(DATA_DIR, 'video-pack');
+const VIDEO_SLOTS = [
+  'idle',
+  'stand',
+  'happy',
+  'sit_to_happy',
+  'think',
+  'sit_to_think',
+  'walk',
+  'stand_to_walk',
+  'umbrella',
+  'drag',
+  'sleep',
+];
+let videoPackState = { dir: VIDEO_PACK_DIR, count: 0, slots: {}, version: Date.now() };
+
+function ensureVideoPackKit(overwrite = false) {
+  try {
+    const kfDest = path.join(VIDEO_PACK_DIR, 'keyframes');
+    fs.mkdirSync(kfDest, { recursive: true });
+    const kitSrc = path.join(__dirname, 'assets', 'video-kit');
+    const guideSrc = path.join(kitSrc, '生成指南与提示词.txt');
+    const guideDest = path.join(VIDEO_PACK_DIR, '生成指南与提示词.txt');
+    if (fs.existsSync(guideSrc) && (overwrite || !fs.existsSync(guideDest))) {
+      fs.copyFileSync(guideSrc, guideDest);
+    }
+    const kfSrc = path.join(kitSrc, 'keyframes');
+    if (fs.existsSync(kfSrc)) {
+      for (const name of fs.readdirSync(kfSrc)) {
+        if (!name.toLowerCase().endsWith('.png')) continue;
+        const dst = path.join(kfDest, name);
+        if (overwrite || !fs.existsSync(dst)) {
+          fs.copyFileSync(path.join(kfSrc, name), dst);
+        }
+      }
+    }
+  } catch (err) {
+    console.error('Failed seeding video-pack kit:', err);
+  }
+}
+
+function scanVideoPack() {
+  ensureVideoPackKit(false);
+  const slots = {};
+  let count = 0;
+  try {
+    const entries = fs.readdirSync(VIDEO_PACK_DIR);
+    const lowerMap = new Map();
+    for (const f of entries) {
+      lowerMap.set(f.toLowerCase(), f);
+    }
+    for (const slot of VIDEO_SLOTS) {
+      const picked = lowerMap.get(`${slot}.webm`) || lowerMap.get(`${slot}.mp4`) || lowerMap.get(`${slot}.mov`);
+      if (picked) {
+        const full = path.join(VIDEO_PACK_DIR, picked);
+        const st = fs.statSync(full);
+        if (st.isFile() && st.size > 1024) {
+          slots[slot] = {
+            fileName: picked,
+            ext: path.extname(picked).toLowerCase(),
+            size: st.size,
+            mtimeMs: st.mtimeMs,
+            fileUrl: `${pathToFileURL(full).href}?t=${Math.round(st.mtimeMs)}`,
+          };
+          count++;
+        }
+      }
+    }
+  } catch (err) {
+    console.error('Failed scanning video-pack:', err);
+  }
+  videoPackState = { dir: VIDEO_PACK_DIR, count, slots, version: Date.now() };
+  return videoPackState;
+}
+
 const FILES = {
   config: path.join(DATA_DIR, 'config.json'),
   conversation: path.join(DATA_DIR, 'conversation.json'),
@@ -128,6 +204,9 @@ const DEFAULT_CONFIG = {
     weatherEnabled: true, // 权限开关：允许查看实时天气（问答 + 状态）
     weatherProactive: true, // 天冷、天热、落雨、大风、大温差时主动提醒关怀
     weatherCity: '', // 手动指定所在城市（留空自动定位）
+    videoPackEnabled: true, // 启用 AI 首尾帧透明视频动作包（存在视频片段时自动以 60fps GPU 抠像播放）
+    videoBgMode: 'auto', // 'auto' | 'green' | 'alpha' | 'white'
+    videoChromaStrength: 0.38, // 绿幕抠像敏感度 (0.15 ~ 0.70)
     chatSizeMode: 'normal', // 'mini' | 'normal' | 'expanded'
     x: null,
     y: null,
@@ -348,6 +427,7 @@ function broadcastState() {
       effectiveGameMode: isEffectiveGameMode(),
       weather: stateConfig.pet?.weatherEnabled !== false ? currentWeather : null,
       weatherError: stateConfig.pet?.weatherEnabled !== false ? weatherLastError : '',
+      videoPack: videoPackState,
     },
   };
   if (petWindow && !petWindow.isDestroyed()) {
@@ -789,6 +869,14 @@ function updateTrayMenu() {
         { label: '扶眼镜思考', click: () => triggerActionPackPose('original_think', 8) },
         { label: '下雨撑伞', click: () => triggerActionPackPose('original_umbrella', 12) },
         { label: '趴桌午睡', click: () => triggerActionPackPose('original_sleep', 12) },
+        { type: 'separator' },
+        {
+          label: '🎬 打开视频动作包目录（首尾帧 + 提示词）',
+          click: () => {
+            ensureVideoPackKit(false);
+            shell.openPath(VIDEO_PACK_DIR);
+          },
+        },
       ],
     },
     {
@@ -1558,8 +1646,52 @@ ipcMain.handle('state:get', () => ({
     effectiveGameMode: isEffectiveGameMode(),
     weather: stateConfig.pet?.weatherEnabled !== false ? currentWeather : null,
     weatherError: stateConfig.pet?.weatherEnabled !== false ? weatherLastError : '',
+    videoPack: videoPackState,
   },
 }));
+
+ipcMain.handle('videopack:scan', () => {
+  const res = scanVideoPack();
+  broadcastState();
+  return res;
+});
+
+ipcMain.handle('videopack:open-dir', () => {
+  ensureVideoPackKit(false);
+  shell.openPath(VIDEO_PACK_DIR);
+  return VIDEO_PACK_DIR;
+});
+
+ipcMain.handle('videopack:export-kit', () => {
+  ensureVideoPackKit(true);
+  shell.openPath(VIDEO_PACK_DIR);
+  return { ok: true, dir: VIDEO_PACK_DIR };
+});
+
+ipcMain.handle('videopack:import-clip', async (_, slotName) => {
+  const slot = VIDEO_SLOTS.includes(slotName) ? slotName : 'idle';
+  const { canceled, filePaths } = await dialog.showOpenDialog(chatWindow || petWindow, {
+    title: `选择「${slot}」动作视频 (.mp4 / .webm)`,
+    filters: [{ name: '视频文件', extensions: ['mp4', 'webm', 'mov'] }],
+    properties: ['openFile'],
+  });
+  if (canceled || !filePaths || !filePaths[0]) return { canceled: true };
+  ensureVideoPackKit(false);
+  const srcPath = filePaths[0];
+  const ext = path.extname(srcPath).toLowerCase() || '.mp4';
+  // Clean up any previous file with another extension for the same slot
+  for (const oldExt of ['.mp4', '.webm', '.mov']) {
+    const oldFile = path.join(VIDEO_PACK_DIR, `${slot}${oldExt}`);
+    if (fs.existsSync(oldFile)) {
+      try { fs.unlinkSync(oldFile); } catch {}
+    }
+  }
+  const destPath = path.join(VIDEO_PACK_DIR, `${slot}${ext}`);
+  fs.copyFileSync(srcPath, destPath);
+  const res = scanVideoPack();
+  broadcastState();
+  return { canceled: false, slot, fileName: `${slot}${ext}`, videoPack: res };
+});
 
 ipcMain.handle('weather:refresh', async (_, opts = {}) => {
   return await refreshLocalWeather({
@@ -1830,6 +1962,14 @@ ipcMain.on('pet:context-menu', () => {
         { label: '扶眼镜思考', click: () => triggerActionPackPose('original_think', 8) },
         { label: '下雨撑伞', click: () => triggerActionPackPose('original_umbrella', 12) },
         { label: '趴桌午睡', click: () => triggerActionPackPose('original_sleep', 12) },
+        { type: 'separator' },
+        {
+          label: '🎬 打开视频动作包目录（首尾帧 + 提示词）',
+          click: () => {
+            ensureVideoPackKit(false);
+            shell.openPath(VIDEO_PACK_DIR);
+          },
+        },
       ],
     },
     {
@@ -2203,6 +2343,7 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
+  scanVideoPack();
   createPetWindow();
   createChatWindow();
   createTray();

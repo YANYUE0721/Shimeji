@@ -257,6 +257,54 @@
         </div>
 
         <div class="panel-card">
+          <h4>
+            <span>视频动作包（流畅动画）</span>
+            <button class="btn" id="btnRescanVideoPack">重新扫描</button>
+          </h4>
+          <p class="hint" id="videoPackStatusText">已内置 9 张统一机位绿幕首尾帧与 AI 提示词；导入可灵 / 即梦 / Vidu 生成的 MP4/WebM 即可 60fps 透明流畅连播。</p>
+          <div class="switch-row">
+            <span>启用视频动作包（有视频时自动播）</span>
+            <input type="checkbox" id="cfgVideoPackEnabled" />
+          </div>
+          <div class="field">
+            <label>抠像背景模式</label>
+            <select class="select-input" id="cfgVideoBgMode">
+              <option value="auto">自动识别（推荐：绿幕 / WebM透明 / 白底）</option>
+              <option value="green">纯绿幕抠像（无损保留白T与白袜）</option>
+              <option value="alpha">WebM 原生透明通道</option>
+              <option value="white">纯白底抠像</option>
+            </select>
+          </div>
+          <div class="field">
+            <label><span>抠像边缘敏感度</span><strong id="lblVideoChroma">38%</strong></label>
+            <input type="range" id="cfgVideoChromaStrength" min="0.15" max="0.70" step="0.02" value="0.38" />
+          </div>
+          <div class="field">
+            <label>一键导入视频到指定动作</label>
+            <div class="inline-form">
+              <select class="select-input" id="selVideoImportSlot">
+                <option value="idle">idle（坐姿待机循环）</option>
+                <option value="sit_to_happy">sit_to_happy（坐姿→招手过渡）</option>
+                <option value="happy">happy（开心招手循环）</option>
+                <option value="sit_to_think">sit_to_think（坐姿→扶眼镜过渡）</option>
+                <option value="think">think（扶眼镜思考循环）</option>
+                <option value="stand_to_walk">stand_to_walk（站立→转身→迈步）</option>
+                <option value="walk">walk（90°侧身走路循环）</option>
+                <option value="stand">stand（正面站立循环）</option>
+                <option value="umbrella">umbrella（下雨天撑伞循环）</option>
+                <option value="drag">drag（拎起悬空）</option>
+                <option value="sleep">sleep（趴桌午睡）</option>
+              </select>
+              <button class="btn primary" id="btnImportVideoClip">导入</button>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" id="btnExportVideoKit">导出首尾帧 & 提示词</button>
+            <button class="btn" id="btnOpenVideoPackDir">打开视频包目录</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
           <h4><span>桌宠与外观</span></h4>
           <div class="field">
             <label><span>桌宠缩放比例</span><strong id="lblPetScale">100%</strong></label>

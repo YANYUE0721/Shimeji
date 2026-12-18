@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld('petAPI', {
   exportBackup: () => ipcRenderer.invoke('backup:export'),
   openDataDir: () => ipcRenderer.invoke('backup:open-dir'),
   refreshWeather: (opts) => ipcRenderer.invoke('weather:refresh', opts),
+  scanVideoPack: () => ipcRenderer.invoke('videopack:scan'),
+  openVideoPackDir: () => ipcRenderer.invoke('videopack:open-dir'),
+  exportVideoKit: () => ipcRenderer.invoke('videopack:export-kit'),
+  importVideoClip: (slot) => ipcRenderer.invoke('videopack:import-clip', slot),
 
   // Chat streaming
   sendChat: (payload) => ipcRenderer.invoke('chat:send', payload),

@@ -629,6 +629,20 @@ function renderSettingsView() {
     weatherStatusEl.textContent = '正在获取实时天气…（留空城市会自动定位）';
   }
 
+  document.getElementById('cfgVideoPackEnabled').checked = cfg.pet?.videoPackEnabled !== false;
+  document.getElementById('cfgVideoBgMode').value = cfg.pet?.videoBgMode || 'auto';
+  const chromaVal = Number(cfg.pet?.videoChromaStrength ?? 0.38);
+  document.getElementById('cfgVideoChromaStrength').value = chromaVal;
+  document.getElementById('lblVideoChroma').textContent = `${Math.round(chromaVal * 100)}%`;
+  const vp = state.runtime?.videoPack;
+  const vpStatusEl = document.getElementById('videoPackStatusText');
+  if (vp && vp.count > 0) {
+    const names = Object.keys(vp.slots || {}).join('、');
+    vpStatusEl.textContent = `已加载 ${vp.count}/11 段视频动作（${names}）；未放入的动作自动无缝回退高清 60fps 原画。`;
+  } else {
+    vpStatusEl.textContent = '当前尚未导入视频片段（已自动回退 60fps 原画动作包）。点下方「导出首尾帧 & 提示词」即可用可灵 / 即梦 / Vidu 生成视频。';
+  }
+
   document.getElementById('cfgAutoGameDetect').checked = cfg.pet?.autoGameDetect !== false;
   document.getElementById('cfgGameMode').checked = Boolean(cfg.pet?.gameMode);
   document.getElementById('cfgBroadcastOnPet').checked = cfg.pet?.broadcastOnPet !== false;
@@ -940,6 +954,45 @@ document.getElementById('btnRefreshWeather').onclick = async () => {
   } finally {
     btn.disabled = false;
     btn.textContent = '立即刷新';
+  }
+};
+
+document.getElementById('cfgVideoPackEnabled').onchange = (e) => {
+  window.petAPI.saveConfig({ pet: { ...state.config.pet, videoPackEnabled: e.target.checked } });
+  showToast(e.target.checked ? '已启用视频动作包引擎' : '已切换回纯原画立绘渲染');
+};
+
+document.getElementById('cfgVideoBgMode').onchange = (e) => {
+  window.petAPI.saveConfig({ pet: { ...state.config.pet, videoBgMode: e.target.value } });
+  showToast('已更新视频抠像模式');
+};
+
+document.getElementById('cfgVideoChromaStrength').oninput = (e) => {
+  document.getElementById('lblVideoChroma').textContent = `${Math.round(Number(e.target.value) * 100)}%`;
+};
+document.getElementById('cfgVideoChromaStrength').onchange = (e) => {
+  window.petAPI.saveConfig({ pet: { ...state.config.pet, videoChromaStrength: Number(e.target.value) } });
+};
+
+document.getElementById('btnRescanVideoPack').onclick = async () => {
+  const res = await window.petAPI.scanVideoPack();
+  showToast(res?.count > 0 ? `已扫描到 ${res.count} 段视频动作并生效` : '暂未发现视频文件，请放入 video-pack 目录');
+};
+
+document.getElementById('btnExportVideoKit').onclick = async () => {
+  await window.petAPI.exportVideoKit();
+  showToast('已导出 9 张绿幕首尾帧和提示词指南并打开目录');
+};
+
+document.getElementById('btnOpenVideoPackDir').onclick = () => {
+  window.petAPI.openVideoPackDir();
+};
+
+document.getElementById('btnImportVideoClip').onclick = async () => {
+  const slot = document.getElementById('selVideoImportSlot').value;
+  const res = await window.petAPI.importVideoClip(slot);
+  if (!res.canceled) {
+    showToast(`已导入 ${res.fileName}，已即时生效！`);
   }
 };
 

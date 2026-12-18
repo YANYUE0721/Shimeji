@@ -1058,6 +1058,365 @@
         pet.vx = 0;
         pet.stateTimer = 7 + Math.random() * 5;
       }
+      if (typeof syncVideoPackAssets === 'function') {
+        syncVideoPackAssets(appState?.runtime?.videoPack);
+      }
+    }
+
+    // ---------- 60 FPS WebGL2 GPU Chroma-Key Video Action Pack Engine ----------
+    const vidGlCanvas = document.createElement('canvas');
+    const vidGl =
+      vidGlCanvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true }) ||
+      vidGlCanvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true });
+
+    const vidShader = (() => {
+      if (!vidGl) return null;
+      const vsSrc = `
+        attribute vec2 a_pos;
+        attribute vec2 a_uv;
+        varying vec2 v_uv;
+        void main() {
+          v_uv = a_uv;
+          gl_Position = vec4(a_pos, 0.0, 1.0);
+        }
+      `;
+      const fsSrc = `
+        precision highp float;
+        uniform sampler2D u_vid;
+        uniform int u_mode;      // 0 = studio green screen despill, 1 = native WebM alpha, 2 = white matte
+        uniform float u_strength;
+        varying vec2 v_uv;
+        void main() {
+          vec4 c = texture2D(u_vid, v_uv);
+          if (u_mode == 1) {
+            gl_FragColor = vec4(c.rgb * c.a, c.a);
+            return;
+          }
+          if (u_mode == 2) {
+            float mx = max(c.r, max(c.g, c.b));
+            float mn = min(c.r, min(c.g, c.b));
+            float sat = mx - mn;
+            float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+            float thr = 0.96 - u_strength * 0.22;
+            float wMask = smoothstep(thr - 0.05, thr + 0.02, lum) * (1.0 - smoothstep(0.03, 0.12, sat));
+            float a = clamp(1.0 - wMask, 0.0, 1.0);
+            gl_FragColor = vec4(c.rgb * a, a);
+            return;
+          }
+          // Studio Chroma Green-Screen Keying + Despill (100% lossless on white tee, white socks, blue-lavender hair!)
+          float rbMax = max(c.r, c.b);
+          float gExcess = c.g - rbMax;
+          float low = max(0.035, 0.25 - u_strength * 0.36);
+          float high = low + 0.13;
+          float key = smoothstep(low, high, gExcess);
+          float a = clamp(1.0 - key, 0.0, 1.0);
+          float spill = max(0.0, c.g - rbMax);
+          vec3 cleanRgb = vec3(c.r, c.g - spill * 0.90, c.b);
+          cleanRgb = clamp(cleanRgb + vec3(spill * 0.11, 0.0, spill * 0.13), 0.0, 1.0);
+          gl_FragColor = vec4(cleanRgb * a, a);
+        }
+      `;
+      const compile = (type, src) => {
+        const s = vidGl.createShader(type);
+        vidGl.shaderSource(s, src);
+        vidGl.compileShader(s);
+        if (!vidGl.getShaderParameter(s, vidGl.COMPILE_STATUS)) {
+          console.error('Video shader error:', vidGl.getShaderInfoLog(s));
+          return null;
+        }
+        return s;
+      };
+      const vs = compile(vidGl.VERTEX_SHADER, vsSrc);
+      const fs = compile(vidGl.FRAGMENT_SHADER, fsSrc);
+      if (!vs || !fs) return null;
+      const prog = vidGl.createProgram();
+      vidGl.attachShader(prog, vs);
+      vidGl.attachShader(prog, fs);
+      vidGl.linkProgram(prog);
+      if (!vidGl.getProgramParameter(prog, vidGl.LINK_STATUS)) return null;
+
+      const quad = new Float32Array([
+        -1, -1, 0, 1,
+         1, -1, 1, 1,
+        -1,  1, 0, 0,
+         1,  1, 1, 0,
+      ]);
+      const buf = vidGl.createBuffer();
+      vidGl.bindBuffer(vidGl.ARRAY_BUFFER, buf);
+      vidGl.bufferData(vidGl.ARRAY_BUFFER, quad, vidGl.STATIC_DRAW);
+
+      const tex = vidGl.createTexture();
+      vidGl.bindTexture(vidGl.TEXTURE_2D, tex);
+      vidGl.texParameteri(vidGl.TEXTURE_2D, vidGl.TEXTURE_WRAP_S, vidGl.CLAMP_TO_EDGE);
+      vidGl.texParameteri(vidGl.TEXTURE_2D, vidGl.TEXTURE_WRAP_T, vidGl.CLAMP_TO_EDGE);
+      vidGl.texParameteri(vidGl.TEXTURE_2D, vidGl.TEXTURE_MIN_FILTER, vidGl.LINEAR);
+      vidGl.texParameteri(vidGl.TEXTURE_2D, vidGl.TEXTURE_MAG_FILTER, vidGl.LINEAR);
+
+      return {
+        prog,
+        buf,
+        tex,
+        aPos: vidGl.getAttribLocation(prog, 'a_pos'),
+        aUv: vidGl.getAttribLocation(prog, 'a_uv'),
+        uVid: vidGl.getUniformLocation(prog, 'u_vid'),
+        uMode: vidGl.getUniformLocation(prog, 'u_mode'),
+        uStrength: vidGl.getUniformLocation(prog, 'u_strength'),
+      };
+    })();
+
+    const vidProbeCanvas = document.createElement('canvas');
+    vidProbeCanvas.width = 16;
+    vidProbeCanvas.height = 16;
+    const vidProbeCtx = vidProbeCanvas.getContext('2d', { willReadFrequently: true });
+
+    const videoEngine = {
+      version: 0,
+      elements: {},      // slot -> { el, url, ext, ready, detectedMode }
+      activeSlot: '',
+      transitionSlot: '',
+      transitionTarget: '',
+      prevLogicalState: 'idle',
+      isTurningVideo: false,
+    };
+
+    function detectVideoBgMode(videoEl, ext) {
+      try {
+        vidProbeCtx.clearRect(0, 0, 16, 16);
+        vidProbeCtx.drawImage(videoEl, 0, 0, 16, 16);
+        const d = vidProbeCtx.getImageData(0, 0, 16, 16).data;
+        const corners = [0, 15, 15 * 16, 15 * 16 + 15];
+        let alphaLow = 0, greenHits = 0, whiteHits = 0;
+        for (const ci of corners) {
+          const o = ci * 4;
+          const r = d[o], g = d[o + 1], b = d[o + 2], a = d[o + 3];
+          if (a < 200) alphaLow++;
+          else if (g > r + 35 && g > b + 35) greenHits++;
+          else if (Math.min(r, g, b) > 220 && Math.max(r, g, b) - Math.min(r, g, b) < 28) whiteHits++;
+        }
+        if (ext === '.webm' && alphaLow >= 3) return 1; // native VP9 alpha
+        if (greenHits >= 2) return 0; // studio green screen
+        if (whiteHits >= 3) return 2; // white matte
+      } catch {}
+      return 0;
+    }
+
+    function syncVideoPackAssets(pack) {
+      if (!pack || !pack.slots) return;
+      if (pack.version && pack.version === videoEngine.version) return;
+      videoEngine.version = pack.version || Date.now();
+
+      const nextSlots = pack.slots;
+      // Remove deleted slots
+      for (const oldSlot of Object.keys(videoEngine.elements)) {
+        if (!nextSlots[oldSlot]) {
+          try {
+            videoEngine.elements[oldSlot].el.pause();
+            videoEngine.elements[oldSlot].el.removeAttribute('src');
+            videoEngine.elements[oldSlot].el.load();
+          } catch {}
+          delete videoEngine.elements[oldSlot];
+        }
+      }
+
+      // Create/update video elements
+      for (const [slot, info] of Object.entries(nextSlots)) {
+        const cur = videoEngine.elements[slot];
+        if (cur && cur.url === info.fileUrl) continue;
+        if (cur) {
+          try { cur.el.pause(); } catch {}
+        }
+        const v = document.createElement('video');
+        v.muted = true;
+        v.playsInline = true;
+        v.preload = 'auto';
+        v.loop = !slot.includes('_to_');
+        v.src = info.fileUrl;
+        const entry = { el: v, url: info.fileUrl, ext: info.ext || '.mp4', ready: false, detectedMode: -1 };
+        v.addEventListener('loadeddata', () => {
+          entry.ready = true;
+          entry.detectedMode = detectVideoBgMode(v, entry.ext);
+        });
+        v.addEventListener('ended', () => {
+          if (videoEngine.transitionSlot === slot) {
+            videoEngine.transitionSlot = '';
+            videoEngine.isTurningVideo = false;
+          }
+        });
+        v.load();
+        videoEngine.elements[slot] = entry;
+      }
+    }
+
+    function hasReadyVideo(slot) {
+      const e = videoEngine.elements[slot];
+      return Boolean(e && e.ready && e.el.videoWidth > 0 && e.el.videoHeight > 0);
+    }
+
+    function activateVideoSlot(slot, playbackRate = 1.0) {
+      const entry = videoEngine.elements[slot];
+      if (!entry || !entry.ready) return null;
+      if (videoEngine.activeSlot !== slot) {
+        // Pause previous video cleanly
+        const prev = videoEngine.elements[videoEngine.activeSlot];
+        if (prev && prev.el && !prev.el.paused) {
+          try { prev.el.pause(); } catch {}
+        }
+        videoEngine.activeSlot = slot;
+        if (slot.includes('_to_')) {
+          try { entry.el.currentTime = 0; } catch {}
+        }
+      }
+      if (Math.abs((entry.el.playbackRate || 1) - playbackRate) > 0.08) {
+        entry.el.playbackRate = Math.max(0.5, Math.min(2.0, playbackRate));
+      }
+      if (entry.el.paused) {
+        entry.el.play().catch(() => {});
+      }
+      return entry;
+    }
+
+    function resolveActiveVideoEntry() {
+      if ((appState?.config?.pet?.form || 'chibi') !== 'original') return null;
+      if (appState?.config?.pet?.videoPackEnabled === false) return null;
+      if (!appState?.runtime?.videoPack?.count) return null;
+
+      // Determine desired logical state
+      let desired = 'idle';
+      if (isDragging) {
+        desired = 'drag';
+      } else if (pet.forcedPackAction && pet.forcedPackTimer > 0) {
+        const map = {
+          original: 'idle',
+          original_stand: 'stand',
+          original_turn45: 'stand_to_walk',
+          original_happy: 'happy',
+          original_think: 'think',
+          original_umbrella: 'umbrella',
+          original_sleep: 'sleep',
+        };
+        desired = map[pet.forcedPackAction] || 'idle';
+      } else if (isSideProfileMotion()) {
+        desired = 'walk';
+      } else if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') {
+        desired = 'sleep';
+      } else if (
+        pet.state === 'study' ||
+        pet.state === 'study_focus' ||
+        pet.state === 'peek' ||
+        pet.state === 'pout_stomp' ||
+        aiMoodOverride === 'thinking' ||
+        aiMoodOverride === 'work' ||
+        (pet.state === 'idle' && appState?.config?.mode === 'efficiency' && !isGameMode())
+      ) {
+        desired = 'think';
+      } else if (
+        pet.state === 'music' ||
+        pet.state === 'celebrate' ||
+        pet.state === 'spin_joy' ||
+        pet.state === 'affection_spin' ||
+        pet.state === 'greet_wave' ||
+        pet.state === 'hungry_hop' ||
+        pet.state === 'comfort_hug' ||
+        aiMoodOverride === 'happy' ||
+        isTalking
+      ) {
+        desired = 'happy';
+      } else if (appState?.runtime?.weather?.isRain && !pet.isFloating && pet.state === 'idle') {
+        desired = 'umbrella';
+      } else if (pet.standCooldown > 0 && !pet.isFloating) {
+        desired = 'stand';
+      }
+
+      // Check for Start->End transition videos when switching state!
+      if (desired !== videoEngine.prevLogicalState) {
+        const prev = videoEngine.prevLogicalState;
+        videoEngine.prevLogicalState = desired;
+        if (desired === 'happy' && prev === 'idle' && hasReadyVideo('sit_to_happy')) {
+          videoEngine.transitionSlot = 'sit_to_happy';
+          videoEngine.transitionTarget = 'happy';
+        } else if (desired === 'think' && prev === 'idle' && hasReadyVideo('sit_to_think')) {
+          videoEngine.transitionSlot = 'sit_to_think';
+          videoEngine.transitionTarget = 'think';
+        } else if (desired === 'walk' && prev !== 'walk' && hasReadyVideo('stand_to_walk')) {
+          videoEngine.transitionSlot = 'stand_to_walk';
+          videoEngine.transitionTarget = 'walk';
+          videoEngine.isTurningVideo = true;
+        } else {
+          videoEngine.transitionSlot = '';
+          videoEngine.isTurningVideo = false;
+        }
+      }
+
+      if (videoEngine.transitionSlot && hasReadyVideo(videoEngine.transitionSlot)) {
+        const e = activateVideoSlot(videoEngine.transitionSlot, 1.0);
+        if (e) {
+          return { entry: e, slot: videoEngine.transitionSlot, flipX: desired === 'walk' && pet.facingTarget < 0 ? -1 : 1 };
+        }
+      }
+      videoEngine.isTurningVideo = false;
+
+      // Pick exact video slot if ready; for walk speed, gently scale playbackRate to velocity
+      if (hasReadyVideo(desired)) {
+        const rate = desired === 'walk' ? Math.max(0.75, Math.min(1.5, Math.abs(pet.vx) / 92 || 1.0)) : 1.0;
+        const e = activateVideoSlot(desired, rate);
+        if (e) {
+          return { entry: e, slot: desired, flipX: desired === 'walk' && pet.facingTarget < 0 ? -1 : 1 };
+        }
+      }
+      // Graceful fallback: if stand/umbrella/happy/think clip isn't supplied yet, try idle video only for idle/stand, else static rig!
+      if (desired === 'stand' && hasReadyVideo('idle')) {
+        const e = activateVideoSlot('idle', 1.0);
+        if (e) return { entry: e, slot: 'idle', flipX: 1 };
+      }
+
+      // No matching video clip -> pause any active video cleanly and fall back to crisp 60fps static rig!
+      if (videoEngine.activeSlot && videoEngine.elements[videoEngine.activeSlot]) {
+        try { videoEngine.elements[videoEngine.activeSlot].el.pause(); } catch {}
+        videoEngine.activeSlot = '';
+      }
+      return null;
+    }
+
+    function renderMattedVideoFrame(entry) {
+      if (!vidGl || !vidShader || !entry || !entry.ready) return false;
+      const v = entry.el;
+      const vw = v.videoWidth;
+      const vh = v.videoHeight;
+      if (!vw || !vh) return false;
+
+      if (vidGlCanvas.width !== vw || vidGlCanvas.height !== vh) {
+        vidGlCanvas.width = vw;
+        vidGlCanvas.height = vh;
+        vidGl.viewport(0, 0, vw, vh);
+      }
+
+      const cfgBg = appState?.config?.pet?.videoBgMode || 'auto';
+      let modeInt = entry.detectedMode >= 0 ? entry.detectedMode : 0;
+      if (cfgBg === 'green') modeInt = 0;
+      else if (cfgBg === 'alpha') modeInt = 1;
+      else if (cfgBg === 'white') modeInt = 2;
+
+      const strength = Math.max(0.15, Math.min(0.70, Number(appState?.config?.pet?.videoChromaStrength) || 0.38));
+
+      vidGl.clearColor(0, 0, 0, 0);
+      vidGl.clear(vidGl.COLOR_BUFFER_BIT);
+      vidGl.useProgram(vidShader.prog);
+
+      vidGl.bindBuffer(vidGl.ARRAY_BUFFER, vidShader.buf);
+      vidGl.enableVertexAttribArray(vidShader.aPos);
+      vidGl.vertexAttribPointer(vidShader.aPos, 2, vidGl.FLOAT, false, 16, 0);
+      vidGl.enableVertexAttribArray(vidShader.aUv);
+      vidGl.vertexAttribPointer(vidShader.aUv, 2, vidGl.FLOAT, false, 16, 8);
+
+      vidGl.activeTexture(vidGl.TEXTURE0);
+      vidGl.bindTexture(vidGl.TEXTURE_2D, vidShader.tex);
+      vidGl.texImage2D(vidGl.TEXTURE_2D, 0, vidGl.RGBA, vidGl.RGBA, vidGl.UNSIGNED_BYTE, v);
+
+      vidGl.uniform1i(vidShader.uVid, 0);
+      vidGl.uniform1i(vidShader.uMode, modeInt);
+      vidGl.uniform1f(vidShader.uStrength, strength);
+      vidGl.drawArrays(vidGl.TRIANGLE_STRIP, 0, 4);
+      return true;
     }
 
     // ---------- Zero-Dependency Chinese Voice (Web Speech TTS) ----------
@@ -1687,8 +2046,8 @@
           const dir = Math.sign(dx);
           pet.facingTarget = dir;
           const isOrigWalk = (appState?.config?.pet?.form || 'chibi') === 'original';
-          // During 45° turnaround transition, pause horizontal glide briefly so she turns cleanly in place before stepping!
-          const turningInPlace = isOrigWalk && Math.abs(pet.turnAngle - dir) > 0.34;
+          // During 45° turnaround transition (or stand_to_walk transition video), pause horizontal glide briefly!
+          const turningInPlace = isOrigWalk && (videoEngine.isTurningVideo || Math.abs(pet.turnAngle - dir) > 0.34);
           const topSpeed = pet.state === 'dash_run' ? 215 : (pet.state === 'approach' ? 128 : (pet.state === 'game_micro_stroll' ? 54 : 92));
           const desiredSpeed = turningInPlace ? 0 : Math.min(topSpeed, Math.max(32, absDx * 1.5));
           pet.vx += (dir * desiredSpeed - pet.vx) * Math.min(1, dt * (turningInPlace ? 16 : 9));
@@ -2380,8 +2739,11 @@
         pet.state === 'affection_spin' ||
         pet.state === 'comfort_hug';
 
-      // Trigger silky 150ms smoothstep crossfade whenever pose or turnaround side changes
-      const poseVisualId = `${spriteKey}:${pet.facingScaleX < 0 ? -1 : 1}`;
+      const activeVideo = resolveActiveVideoEntry();
+      // Trigger silky 150ms smoothstep crossfade whenever pose, video slot, or turnaround side changes
+      const poseVisualId = activeVideo
+        ? `vid:${activeVideo.slot}:${activeVideo.flipX}`
+        : `${spriteKey}:${pet.facingScaleX < 0 ? -1 : 1}`;
       if (lastPoseVisualId && poseVisualId !== lastPoseVisualId) {
         posePrevCtx.save();
         posePrevCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2395,7 +2757,7 @@
         poseFadeT = Math.min(1.0, poseFadeT + dt / 0.15);
       }
 
-      // Render current pose into crisp offscreen HiDPI buffer anchored at (POSE_ANCHOR_X, POSE_ANCHOR_Y)
+      // Render current video or static pose into crisp offscreen HiDPI buffer anchored at (POSE_ANCHOR_X, POSE_ANCHOR_Y)
       poseCurCtx.save();
       poseCurCtx.setTransform(1, 0, 0, 1, 0, 0);
       poseCurCtx.clearRect(0, 0, poseCurCanvas.width, poseCurCanvas.height);
@@ -2403,7 +2765,24 @@
       poseCurCtx.imageSmoothingEnabled = true;
       poseCurCtx.imageSmoothingQuality = 'high';
 
-      if (rig) {
+      if (activeVideo && renderMattedVideoFrame(activeVideo.entry)) {
+        const vw = activeVideo.entry.el.videoWidth;
+        const vh = activeVideo.entry.el.videoHeight;
+        const isPortraitKit = vh > vw * 1.15;
+        // Aligned 720x1280 keyframes have body = 67.2% of frame height & feet at 91.0% -> exact 1:1 scale match!
+        const vidDrawH = Math.round(isPortraitKit ? h / 0.672 : h * 1.14);
+        const vidDrawW = Math.round(vidDrawH * (vw / vh));
+        const footOffsetY = isPortraitKit ? Math.round(vidDrawH * 0.910) : Math.round(vidDrawH * 0.95);
+
+        poseCurCtx.save();
+        poseCurCtx.translate(POSE_ANCHOR_X, POSE_ANCHOR_Y);
+        if (rootTilt !== 0) poseCurCtx.rotate(rootTilt);
+        poseCurCtx.scale(activeVideo.flipX, 1);
+        poseCurCtx.shadowBlur = 0;
+        poseCurCtx.shadowColor = 'transparent';
+        poseCurCtx.drawImage(vidGlCanvas, -vidDrawW / 2, -footOffsetY, vidDrawW, vidDrawH);
+        poseCurCtx.restore();
+      } else if (rig) {
         const bodyImg = rig.body;
         const aspect = bodyImg.naturalWidth / bodyImg.naturalHeight;
         const drawH = Math.round(h * (rig.meta.heightScale || 1));
