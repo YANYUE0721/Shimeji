@@ -40,12 +40,13 @@
     "hipRXRatio": 0.6688664596273292
   },
   "original_side": {
-    "width": 484,
+    "width": 418,
     "height": 800,
-    "hipYRatio": 0.7075,
-    "kneeYRatio": 0.8275,
-    "hipLXRatio": 0.5539713062215312,
-    "hipRXRatio": 0.7062830450182229
+    "hipYRatio": 0.59,
+    "kneeYRatio": 0.785,
+    "hipLXRatio": 0.5526315789473685,
+    "hipRXRatio": 0.6602870813397129,
+    "skirtHemRatio": 0.6225
   },
   "original": {
     "width": 428,
@@ -86,5 +87,32 @@
     "kneeYRatio": 0.7474999999999999,
     "hipLXRatio": 0.39531590543207823,
     "hipRXRatio": 0.5986514265603379
+  },
+  "orig_stand": {
+    "width": 406,
+    "height": 800,
+    "hipYRatio": 0.61375,
+    "kneeYRatio": 0.765,
+    "hipLXRatio": 0.3078817733990148,
+    "hipRXRatio": 0.49014778325123154,
+    "skirtHemRatio": 0.64625
+  },
+  "orig_turn45": {
+    "width": 382,
+    "height": 800,
+    "hipYRatio": 0.57625,
+    "kneeYRatio": 0.765,
+    "hipLXRatio": 0.5471204188481675,
+    "hipRXRatio": 0.7120418848167539,
+    "skirtHemRatio": 0.60875
+  },
+  "orig_umbrella": {
+    "width": 432,
+    "height": 860,
+    "hipYRatio": 0.5941860465116279,
+    "kneeYRatio": 0.765,
+    "hipLXRatio": 0.27546296296296297,
+    "hipRXRatio": 0.4351851851851852,
+    "skirtHemRatio": 0.6267441860465116
   }
 }

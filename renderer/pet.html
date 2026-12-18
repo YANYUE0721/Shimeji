@@ -583,6 +583,9 @@
     // Preload base sprites + intact HD body & articulated leg layers (ZERO scissors cuts on arms/hair!)
     const SPRITE_KEYS = {
       original: 'orig_sit',
+      original_stand: 'orig_stand',
+      original_turn45: 'orig_turn45',
+      original_umbrella: 'orig_umbrella',
       original_happy: 'orig_happy',
       original_think: 'orig_think',
       original_drag: 'orig_drag',
@@ -744,22 +747,72 @@
         eyes: [{ cx: 0.412, cy: 0.186, rx: 0.040, ry: 0.015 }, { cx: 0.585, cy: 0.186, rx: 0.040, ry: 0.015 }],
         mouth: { cx: 0.500, cy: 0.224, r: 0.012 },
       },
-      original_side: {
-        hipYRatio: 0.7075, kneeYRatio: 0.8275, hipLXRatio: 0.554, hipRXRatio: 0.706, isSide: true, restL: -0.22, restR: 0.22,
-        head: { cx: 0.64, cy: 0.17, rx: 0.16, ry: 0.095 },
-        chest: { cx: 0.63, cy: 0.41, rx: 0.14, ry: 0.10 },
-        hair: { backX: 0.46, top: 0.20, bot: 0.56 },
+      orig_stand: {
+        hipYRatio: 0.614, kneeYRatio: 0.765, hipLXRatio: 0.308, hipRXRatio: 0.490, isSide: false, isSeated: false,
+        head: { cx: 0.40, cy: 0.16, rx: 0.17, ry: 0.095 },
+        chest: { cx: 0.40, cy: 0.38, rx: 0.16, ry: 0.10 },
+        hair: { core: 0.18, top: 0.24, bot: 0.56 },
         arms: [
-          { cx: 0.45, cy: 0.48, rx: 0.12, ry: 0.14, px: 0.55, py: 0.34, tx: 0.38, ty: 0.62, side: -1, mode: 'walk_swing' },
-          { cx: 0.80, cy: 0.51, rx: 0.12, ry: 0.11, px: 0.69, py: 0.38, tx: 0.89, ty: 0.60, side: 1, mode: 'walk_swing' },
+          { cx: 0.17, cy: 0.52, rx: 0.11, ry: 0.16, px: 0.25, py: 0.34, tx: 0.08, ty: 0.68, side: -1, mode: 'calm' },
+          { cx: 0.63, cy: 0.52, rx: 0.11, ry: 0.16, px: 0.55, py: 0.34, tx: 0.72, ty: 0.68, side: 1, mode: 'calm' },
         ],
-        tail: { rx: 0.36, ry: 0.60, tx: 0.06, ty: 0.41, rad: 0.09 },
-        earL: { cx: 0.58, cy: 0.08, rx: 0.065, ry: 0.05 },
-        earR: { cx: 0.69, cy: 0.07, rx: 0.06, ry: 0.045 },
-        ahoge: { cx: 0.67, cy: 0.032, rx: 0.065, ry: 0.038, baseV: 0.07 },
+        tail: { rx: 0.70, ry: 0.57, tx: 0.96, ty: 0.40, rad: 0.09 },
+        earL: { cx: 0.27, cy: 0.09, rx: 0.08, ry: 0.05 },
+        earR: { cx: 0.53, cy: 0.09, rx: 0.08, ry: 0.05 },
+        ahoge: { cx: 0.41, cy: 0.035, rx: 0.08, ry: 0.04, baseV: 0.08 },
         skin: '#ffeae1',
-        eyes: [{ cx: 0.695, cy: 0.195, rx: 0.028, ry: 0.015 }],
-        mouth: { cx: 0.720, cy: 0.238, r: 0.009 },
+        eyes: [{ cx: 0.330, cy: 0.185, rx: 0.035, ry: 0.015 }, { cx: 0.470, cy: 0.185, rx: 0.035, ry: 0.015 }],
+        mouth: { cx: 0.400, cy: 0.222, r: 0.012 },
+      },
+      orig_turn45: {
+        hipYRatio: 0.576, kneeYRatio: 0.765, hipLXRatio: 0.547, hipRXRatio: 0.712, isSide: false, isSeated: false, isTurn45: true,
+        head: { cx: 0.62, cy: 0.15, rx: 0.17, ry: 0.095 },
+        chest: { cx: 0.62, cy: 0.37, rx: 0.16, ry: 0.10 },
+        hair: { core: 0.19, top: 0.23, bot: 0.54 },
+        arms: [
+          { cx: 0.39, cy: 0.49, rx: 0.11, ry: 0.15, px: 0.49, py: 0.32, tx: 0.30, ty: 0.64, side: -1, mode: 'calm' },
+          { cx: 0.82, cy: 0.49, rx: 0.11, ry: 0.15, px: 0.72, py: 0.32, tx: 0.92, ty: 0.63, side: 1, mode: 'calm' },
+        ],
+        tail: { rx: 0.33, ry: 0.57, tx: 0.05, ty: 0.40, rad: 0.09 },
+        earL: { cx: 0.49, cy: 0.085, rx: 0.08, ry: 0.05 },
+        earR: { cx: 0.74, cy: 0.085, rx: 0.08, ry: 0.05 },
+        ahoge: { cx: 0.62, cy: 0.032, rx: 0.08, ry: 0.04, baseV: 0.08 },
+        skin: '#ffeae1',
+        eyes: [{ cx: 0.555, cy: 0.178, rx: 0.035, ry: 0.015 }, { cx: 0.692, cy: 0.178, rx: 0.035, ry: 0.015 }],
+        mouth: { cx: 0.632, cy: 0.214, r: 0.012 },
+      },
+      orig_umbrella: {
+        hipYRatio: 0.594, kneeYRatio: 0.765, hipLXRatio: 0.275, hipRXRatio: 0.435, isSide: false, isSeated: false, heightScale: 1.075,
+        head: { cx: 0.36, cy: 0.21, rx: 0.16, ry: 0.085 },
+        chest: { cx: 0.36, cy: 0.41, rx: 0.15, ry: 0.095 },
+        hair: { core: 0.17, top: 0.28, bot: 0.56 },
+        arms: [
+          { cx: 0.14, cy: 0.53, rx: 0.10, ry: 0.15, px: 0.22, py: 0.37, tx: 0.06, ty: 0.68, side: -1, mode: 'calm' },
+        ],
+        tail: { rx: 0.65, ry: 0.58, tx: 0.90, ty: 0.45, rad: 0.09 },
+        earL: { cx: 0.23, cy: 0.145, rx: 0.075, ry: 0.045 },
+        earR: { cx: 0.49, cy: 0.145, rx: 0.075, ry: 0.045 },
+        ahoge: { cx: 0.36, cy: 0.09, rx: 0.07, ry: 0.04, baseV: 0.13 },
+        skin: '#ffeae1',
+        eyes: [{ cx: 0.295, cy: 0.232, rx: 0.032, ry: 0.014 }, { cx: 0.425, cy: 0.232, rx: 0.032, ry: 0.014 }],
+        mouth: { cx: 0.360, cy: 0.266, r: 0.011 },
+      },
+      original_side: {
+        hipYRatio: 0.590, kneeYRatio: 0.785, hipLXRatio: 0.553, hipRXRatio: 0.660, isSide: true, restL: -0.22, restR: 0.22,
+        head: { cx: 0.65, cy: 0.16, rx: 0.16, ry: 0.095 },
+        chest: { cx: 0.62, cy: 0.39, rx: 0.15, ry: 0.10 },
+        hair: { backX: 0.48, top: 0.20, bot: 0.56 },
+        arms: [
+          { cx: 0.44, cy: 0.48, rx: 0.12, ry: 0.15, px: 0.54, py: 0.34, tx: 0.36, ty: 0.64, side: -1, mode: 'walk_swing' },
+          { cx: 0.80, cy: 0.49, rx: 0.12, ry: 0.13, px: 0.70, py: 0.36, tx: 0.89, ty: 0.60, side: 1, mode: 'walk_swing' },
+        ],
+        tail: { rx: 0.34, ry: 0.57, tx: 0.05, ty: 0.41, rad: 0.09 },
+        earL: { cx: 0.59, cy: 0.08, rx: 0.07, ry: 0.05 },
+        earR: { cx: 0.72, cy: 0.07, rx: 0.06, ry: 0.045 },
+        ahoge: { cx: 0.68, cy: 0.032, rx: 0.065, ry: 0.038, baseV: 0.07 },
+        skin: '#ffeae1',
+        eyes: [{ cx: 0.698, cy: 0.192, rx: 0.026, ry: 0.015 }],
+        mouth: { cx: 0.725, cy: 0.232, r: 0.009 },
       },
       orig_sleep_meta: {
         anchorV: 0.92,
@@ -860,9 +913,14 @@
       baseW: 168,
       baseH: 196,
 
-      // Smooth 3D-like turnaround (-1 = facing left, +1 = facing right)
+      // Smooth 3-angle turnaround (-1 = 90° left, -0.5 = 45° left, 0 = front, +0.5 = 45° right, +1 = 90° right)
       facingTarget: 1,
       facingScaleX: 1,
+      turnAngle: 0,
+      turnTarget: 0,
+      standCooldown: 0,
+      forcedPackAction: null,
+      forcedPackTimer: 0,
 
       // Second-order damped springs for organic squash/stretch & sway
       scaleX: 1,
@@ -1057,7 +1115,15 @@
       const walkingSide = isSideProfileMotion();
       if (form === 'original') {
         if (isDragging) return 'original_drag';
-        if (walkingSide) return 'original_side';
+        if (pet.forcedPackAction && pet.forcedPackTimer > 0) {
+          return pet.forcedPackAction;
+        }
+        // True 3-angle turnaround transition: Front (0°) ⇄ 45° Three-Quarter ⇄ 90° Side Walk!
+        const absTurn = Math.abs(pet.turnAngle);
+        if (absTurn >= 0.72) return 'original_side';
+        if (absTurn >= 0.24) return 'original_turn45';
+        if (walkingSide) return 'original_stand'; // Passing cleanly through front stand during L↔R turnaround!
+
         if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') return 'original_sleep';
         if (
           pet.state === 'study' ||
@@ -1084,6 +1150,13 @@
         }
         if (pet.state === 'idle' && appState?.config?.mode === 'efficiency' && !isGameMode()) {
           return 'original_think';
+        }
+        // Automatic rainy-day umbrella action when live weather detects rain!
+        if (appState?.runtime?.weather?.isRain && !pet.isFloating && pet.state === 'idle') {
+          return 'original_umbrella';
+        }
+        if (pet.standCooldown > 0 && !pet.isFloating) {
+          return 'original_stand';
         }
         return 'original'; // Desktop-Mate seated idle pose with swinging legs!
       }
@@ -1601,9 +1674,10 @@
           pet.vx *= 0.6;
           pet.state = 'idle';
           pet.facingTarget = 1; // Face user cleanly with true heterochromia orientation when stopping!
+          pet.standCooldown = 2.6; // Stand naturally after turning back to front before relaxing to sit!
           pet.isCommanded = false;
           pet.stateElapsed = 0;
-          pet.stateTimer = wasMicro ? (9.0 + Math.random() * 6.0) : (2.0 + Math.random() * 2.6);
+          pet.stateTimer = wasMicro ? (9.0 + Math.random() * 6.0) : (2.6 + Math.random() * 2.6);
           if (!wasMicro) {
             pet.gameHomeX = pet.x;
             pet.gameHomeY = pet.y;
@@ -1612,9 +1686,12 @@
         } else {
           const dir = Math.sign(dx);
           pet.facingTarget = dir;
+          const isOrigWalk = (appState?.config?.pet?.form || 'chibi') === 'original';
+          // During 45° turnaround transition, pause horizontal glide briefly so she turns cleanly in place before stepping!
+          const turningInPlace = isOrigWalk && Math.abs(pet.turnAngle - dir) > 0.34;
           const topSpeed = pet.state === 'dash_run' ? 215 : (pet.state === 'approach' ? 128 : (pet.state === 'game_micro_stroll' ? 54 : 92));
-          const desiredSpeed = Math.min(topSpeed, Math.max(32, absDx * 1.5));
-          pet.vx += (dir * desiredSpeed - pet.vx) * Math.min(1, dt * 9);
+          const desiredSpeed = turningInPlace ? 0 : Math.min(topSpeed, Math.max(32, absDx * 1.5));
+          pet.vx += (dir * desiredSpeed - pet.vx) * Math.min(1, dt * (turningInPlace ? 16 : 9));
           pet.x += pet.vx * dt;
           pet.y = groundY;
           pet.isGrounded = true;
@@ -1679,8 +1756,36 @@
         }
       }
 
-      // 2. Smooth 3D-like turnaround interpolation (or joyful 360 spin!)
-      if (pet.state === 'spin_joy' || pet.state === 'affection_spin') {
+      // 2. Smooth 3-angle turnaround interpolation (0° Front ⇄ 45° Three-Quarter ⇄ 90° Side Profile!)
+      if (pet.standCooldown > 0) pet.standCooldown = Math.max(0, pet.standCooldown - dt);
+      if (pet.forcedPackTimer > 0) {
+        pet.forcedPackTimer = Math.max(0, pet.forcedPackTimer - dt);
+        if (pet.forcedPackTimer === 0) pet.forcedPackAction = null;
+      }
+
+      const isOrigTurn = (appState?.config?.pet?.form || 'chibi') === 'original';
+      if (isOrigTurn) {
+        if (pet.forcedPackAction === 'original_turn45' && pet.forcedPackTimer > 0) {
+          pet.turnTarget = 0.5;
+        } else if (isSideProfileMotion() && !isDragging) {
+          pet.turnTarget = pet.facingTarget >= 0 ? 1.0 : -1.0;
+        } else {
+          pet.turnTarget = 0.0;
+        }
+        const turnSpeed = 4.6; // ~215ms for 0°→90° passing visibly through 45°; ~430ms for full L↔R turnaround
+        const diff = pet.turnTarget - pet.turnAngle;
+        const step = turnSpeed * dt;
+        if (Math.abs(diff) <= step) pet.turnAngle = pet.turnTarget;
+        else pet.turnAngle += Math.sign(diff) * step;
+
+        // NEVER mirror front-facing original poses (keeps heterochromia eyes & 4-point star hairpin 100% accurate!)
+        const curKeyTurn = getCurrentSpriteKey();
+        if (curKeyTurn === 'original_side' || curKeyTurn === 'original_turn45') {
+          pet.facingScaleX = pet.turnAngle < 0 ? -1 : 1;
+        } else {
+          pet.facingScaleX = 1;
+        }
+      } else if (pet.state === 'spin_joy' || pet.state === 'affection_spin') {
         pet.facingScaleX = Math.cos(pet.stateElapsed * 5.8);
         if (Math.abs(pet.facingScaleX) < 0.1) pet.facingScaleX = pet.facingScaleX >= 0 ? 0.1 : -0.1;
       } else {
@@ -2029,7 +2134,7 @@
       joints.mouthOpen += (targetMouth - joints.mouthOpen) * Math.min(1, dt * 22);
     }
 
-    function drawFaceExpressions(meta, drawW, drawH, deformParams) {
+    function drawFaceExpressions(meta, drawW, drawH, deformParams, c = ctx) {
       const originX = -drawW / 2;
       const originY = -drawH;
       const showSquint = pet.state === 'pout_stomp' || (isDragging && Math.sin(performance.now() * 0.006) > 0.35);
@@ -2038,9 +2143,9 @@
       // A. Crisp 60 FPS blinking / "><" / "^ ^" locked pixel-accurately via evalLive2DDeform!
       if ((joints.blink > 0.06 || showSquint || showJoyArc) && Array.isArray(meta.eyes)) {
         const b = (showSquint || showJoyArc) ? 1.0 : joints.blink;
-        ctx.save();
-        ctx.shadowBlur = 0;
-        ctx.shadowColor = 'transparent';
+        c.save();
+        c.shadowBlur = 0;
+        c.shadowColor = 'transparent';
         for (let ei = 0; ei < meta.eyes.length; ei++) {
           const e = meta.eyes[ei];
           const off = evalLive2DDeform(e.cx, e.cy, meta, deformParams);
@@ -2050,37 +2155,37 @@
           const ry = drawH * e.ry;
           const lidBottom = (ey - ry) + (2 * ry * b);
 
-          ctx.save();
-          ctx.beginPath();
-          ctx.ellipse(ex, ey, rx * 1.12, ry * 1.16, 0, 0, Math.PI * 2);
-          ctx.clip();
-          ctx.fillStyle = meta.skin || '#fde6dc';
-          ctx.fillRect(ex - rx * 1.3, ey - ry * 1.3, rx * 2.6, (lidBottom - (ey - ry * 1.3)) + 1.5);
-          ctx.restore();
+          c.save();
+          c.beginPath();
+          c.ellipse(ex, ey, rx * 1.12, ry * 1.16, 0, 0, Math.PI * 2);
+          c.clip();
+          c.fillStyle = meta.skin || '#fde6dc';
+          c.fillRect(ex - rx * 1.3, ey - ry * 1.3, rx * 2.6, (lidBottom - (ey - ry * 1.3)) + 1.5);
+          c.restore();
 
-          ctx.strokeStyle = '#3a2956';
-          ctx.lineWidth = Math.max(1.5, drawW * 0.012);
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.beginPath();
+          c.strokeStyle = '#3a2956';
+          c.lineWidth = Math.max(1.5, drawW * 0.012);
+          c.lineCap = 'round';
+          c.lineJoin = 'round';
+          c.beginPath();
           if (showSquint) {
             // Iconic Gemini-neko "><" cute squint!
             const dir = ei === 0 ? 1 : -1;
-            ctx.moveTo(ex - dir * rx * 0.72, ey - ry * 0.55);
-            ctx.lineTo(ex + dir * rx * 0.55, ey);
-            ctx.lineTo(ex - dir * rx * 0.72, ey + ry * 0.55);
+            c.moveTo(ex - dir * rx * 0.72, ey - ry * 0.55);
+            c.lineTo(ex + dir * rx * 0.55, ey);
+            c.lineTo(ex - dir * rx * 0.72, ey + ry * 0.55);
           } else if (showJoyArc) {
             // Cute curved "^ ^" joyful laughing eyes!
-            ctx.moveTo(ex - rx * 0.88, ey + ry * 0.25);
-            ctx.quadraticCurveTo(ex, ey - ry * 0.85, ex + rx * 0.88, ey + ry * 0.25);
+            c.moveTo(ex - rx * 0.88, ey + ry * 0.25);
+            c.quadraticCurveTo(ex, ey - ry * 0.85, ex + rx * 0.88, ey + ry * 0.25);
           } else {
             const curveSag = b > 0.72 ? -ry * 0.24 : ry * 0.12;
-            ctx.moveTo(ex - rx * 0.96, lidBottom);
-            ctx.quadraticCurveTo(ex, lidBottom + curveSag, ex + rx * 0.96, lidBottom);
+            c.moveTo(ex - rx * 0.96, lidBottom);
+            c.quadraticCurveTo(ex, lidBottom + curveSag, ex + rx * 0.96, lidBottom);
           }
-          ctx.stroke();
+          c.stroke();
         }
-        ctx.restore();
+        c.restore();
       }
 
       // B. Subtle 60 FPS talking mouth (only for minimal mouthless chibi sprites; original anime faces already have real drawn mouths!)
@@ -2093,33 +2198,33 @@
         const r = drawW * m.r;
         const openH = r * (0.35 + joints.mouthOpen * 0.72);
         const openW = r * (0.78 + joints.mouthOpen * 0.24);
-        ctx.save();
-        ctx.shadowBlur = 0;
-        ctx.shadowColor = 'transparent';
-        ctx.fillStyle = '#e88b9c';
-        ctx.beginPath();
-        ctx.ellipse(mx, my + openH * 0.15, openW, openH, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#4e3358';
-        ctx.lineWidth = Math.max(1.0, drawW * 0.006);
-        ctx.stroke();
-        ctx.restore();
+        c.save();
+        c.shadowBlur = 0;
+        c.shadowColor = 'transparent';
+        c.fillStyle = '#e88b9c';
+        c.beginPath();
+        c.ellipse(mx, my + openH * 0.15, openW, openH, 0, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = '#4e3358';
+        c.lineWidth = Math.max(1.0, drawW * 0.006);
+        c.stroke();
+        c.restore();
       }
     }
 
-    function drawArticulatedLeg(legImg, drawW, drawH, meta, side, ls, plantedFeet) {
+    function drawArticulatedLeg(legImg, drawW, drawH, meta, side, ls, plantedFeet, c = ctx) {
       const hipRatioX = side === 'L' ? meta.hipLXRatio : meta.hipRXRatio;
       const hipX = -drawW / 2 + drawW * hipRatioX;
       const hipY = -drawH + drawH * meta.hipYRatio;
 
       if (meta.isSeated) {
         // Seated Desktop-Mate calf dangling directly from the knee pivot (single crisp HD draw!)
-        ctx.save();
-        ctx.translate(hipX, hipY);
-        ctx.rotate(ls.hip);
-        ctx.scale(1, ls.scaleY);
-        ctx.drawImage(legImg, -hipX - drawW / 2, -hipY - drawH, drawW, drawH);
-        ctx.restore();
+        c.save();
+        c.translate(hipX, hipY);
+        c.rotate(ls.hip);
+        c.scale(1, ls.scaleY);
+        c.drawImage(legImg, -hipX - drawW / 2, -hipY - drawH, drawW, drawH);
+        c.restore();
         return;
       }
 
@@ -2128,18 +2233,18 @@
       const kneeOverlapSrc = 10;
       const kneeOverlapDst = (kneeOverlapSrc / legImg.naturalHeight) * drawH;
 
-      ctx.save();
+      c.save();
       if (plantedFeet) {
         // Feet stay 100% locked flat on the ground — zero sliding or floating!
-        ctx.translate(hipX, hipY);
+        c.translate(hipX, hipY);
       } else {
-        ctx.translate(hipX + legs.torsoShiftX * 0.35 + ls.shiftX, hipY + legs.torsoBobY * 0.30 - ls.lift);
-        ctx.rotate(ls.hip);
-        ctx.scale(1, ls.scaleY);
+        c.translate(hipX + legs.torsoShiftX * 0.35 + ls.shiftX, hipY + legs.torsoBobY * 0.30 - ls.lift);
+        c.rotate(ls.hip);
+        c.scale(1, ls.scaleY);
       }
 
       // 1. Upper leg (thigh: 0 .. srcKneeY + smooth overlap)
-      ctx.drawImage(
+      c.drawImage(
         legImg,
         0, 0, legImg.naturalWidth, srcKneeY + kneeOverlapSrc,
         -hipX - drawW / 2, -hipY - drawH, drawW, (kneeY + drawH) + kneeOverlapDst
@@ -2147,18 +2252,48 @@
 
       // 2. Lower leg (calf + slouch sock + shoe: gentle bend around real knee pivot!)
       const localKneeY = kneeY - hipY;
-      ctx.translate(0, localKneeY);
-      if (!plantedFeet) ctx.rotate(ls.knee);
-      ctx.drawImage(
+      c.translate(0, localKneeY);
+      if (!plantedFeet) c.rotate(ls.knee);
+      c.drawImage(
         legImg,
         0, srcKneeY, legImg.naturalWidth, legImg.naturalHeight - srcKneeY,
         -hipX - drawW / 2, 0, drawW, -kneeY
       );
-      ctx.restore();
+      c.restore();
     }
 
-    // ---------- Crisp HD Articulated Renderer (Planted Feet + Waist-Pivot Upper-Body Sway!) ----------
+    // ---------- Offscreen HiDPI Pose Crossfade Buffers (150ms silky turnaround & pose transitions!) ----------
+    const POSE_BUF_DIP = 520;
+    const POSE_ANCHOR_X = 260;
+    const POSE_ANCHOR_Y = 472;
+    const poseCurCanvas = document.createElement('canvas');
+    const posePrevCanvas = document.createElement('canvas');
+    const poseLastCanvas = document.createElement('canvas');
+    const poseCurCtx = poseCurCanvas.getContext('2d');
+    const posePrevCtx = posePrevCanvas.getContext('2d');
+    const poseLastCtx = poseLastCanvas.getContext('2d');
+    let poseBufDpr = 0;
+    let lastPoseVisualId = '';
+    let poseFadeT = 1.0;
+
+    function ensurePoseBuffers() {
+      if (poseBufDpr === dpr) return;
+      poseBufDpr = dpr;
+      const px = Math.round(POSE_BUF_DIP * dpr);
+      for (const cv of [poseCurCanvas, posePrevCanvas, poseLastCanvas]) {
+        cv.width = px;
+        cv.height = px;
+      }
+      poseCurCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      posePrevCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      poseLastCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      lastPoseVisualId = '';
+      poseFadeT = 1.0;
+    }
+
+    // ---------- Crisp HD Articulated Renderer (Planted Feet + 45° Turnaround Crossfade!) ----------
     function renderScene(now, dt, groundY) {
+      ensurePoseBuffers();
       ctx.clearRect(0, 0, viewW, viewH);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
@@ -2192,8 +2327,8 @@
       ctx.fill();
       ctx.restore();
 
-      // B. Magic / Thinking spinning starlight halo behind Gamini
-      if (aiMoodOverride === 'thinking' || pet.state === 'float_magic' || pet.state === 'study_focus' || pet.isFloating) {
+      // B. Magic / Thinking spinning halo (only for chibi magic/thinking; keep Original modern & clean!)
+      if (!isOrigForm && (aiMoodOverride === 'thinking' || pet.state === 'float_magic' || pet.state === 'study_focus' || pet.isFloating)) {
         ctx.save();
         ctx.translate(drawFeetX, drawFeetY - h * 0.56);
         ctx.rotate(now * 0.0012);
@@ -2208,9 +2343,7 @@
         ctx.restore();
       }
 
-      // C. Draw Gamini in single-pass crisp HD:
-      //    - Whole-body tilt ONLY when dragged or airborne
-      //    - When standing/swaying, feet stay firmly planted on the ground and the upper body pivots naturally from the waist!
+      // C. Draw Gamini into HiDPI offscreen pose buffer for silky 150ms turnaround & pose crossfade:
       const quietDim = isGameMode() && !isHovered && !isDragging && !chatOpen && !isAiBusy && !isTalking && !pet.isCommanded;
       const wholeBodyTilt = isDragging || pet.state === 'airborne';
       const rootTilt = wholeBodyTilt ? pet.tilt : 0;
@@ -2247,48 +2380,71 @@
         pet.state === 'affection_spin' ||
         pet.state === 'comfort_hug';
 
+      // Trigger silky 150ms smoothstep crossfade whenever pose or turnaround side changes
+      const poseVisualId = `${spriteKey}:${pet.facingScaleX < 0 ? -1 : 1}`;
+      if (lastPoseVisualId && poseVisualId !== lastPoseVisualId) {
+        posePrevCtx.save();
+        posePrevCtx.setTransform(1, 0, 0, 1, 0, 0);
+        posePrevCtx.clearRect(0, 0, posePrevCanvas.width, posePrevCanvas.height);
+        posePrevCtx.drawImage(poseLastCanvas, 0, 0);
+        posePrevCtx.restore();
+        poseFadeT = 0.0;
+      }
+      lastPoseVisualId = poseVisualId;
+      if (poseFadeT < 1.0) {
+        poseFadeT = Math.min(1.0, poseFadeT + dt / 0.15);
+      }
+
+      // Render current pose into crisp offscreen HiDPI buffer anchored at (POSE_ANCHOR_X, POSE_ANCHOR_Y)
+      poseCurCtx.save();
+      poseCurCtx.setTransform(1, 0, 0, 1, 0, 0);
+      poseCurCtx.clearRect(0, 0, poseCurCanvas.width, poseCurCanvas.height);
+      poseCurCtx.restore();
+      poseCurCtx.imageSmoothingEnabled = true;
+      poseCurCtx.imageSmoothingQuality = 'high';
+
       if (rig) {
         const bodyImg = rig.body;
         const aspect = bodyImg.naturalWidth / bodyImg.naturalHeight;
-        const drawH = Math.round(h);
+        const drawH = Math.round(h * (rig.meta.heightScale || 1));
         const drawW = Math.round(drawH * aspect);
 
-        ctx.save();
-        // Always crisp opaque 1.0 alpha & ZERO blurry shadow haze around sprite!
-        ctx.translate(drawFeetX, drawFeetY);
-        if (rootTilt !== 0) ctx.rotate(rootTilt);
-        ctx.scale(pet.facingScaleX, 1);
+        poseCurCtx.save();
+        poseCurCtx.translate(POSE_ANCHOR_X, POSE_ANCHOR_Y);
+        if (rootTilt !== 0) poseCurCtx.rotate(rootTilt);
+        poseCurCtx.scale(pet.facingScaleX, 1);
 
-        // Clean delicate starlight seat accent behind her knees when sitting (only while floating high!)
+        // Clean delicate seat accent behind her knees when sitting (only while floating high!)
         if (rig.meta.isSeated && pet.isFloating) {
           const seatY = -drawH + drawH * (rig.meta.hipYRatio - 0.015);
-          ctx.save();
-          const grad = ctx.createLinearGradient(-drawW * 0.46, seatY, drawW * 0.46, seatY);
+          poseCurCtx.save();
+          const grad = poseCurCtx.createLinearGradient(-drawW * 0.46, seatY, drawW * 0.46, seatY);
           grad.addColorStop(0, 'rgba(167, 139, 250, 0)');
           grad.addColorStop(0.25, 'rgba(167, 139, 250, 0.36)');
           grad.addColorStop(0.5, 'rgba(232, 121, 249, 0.48)');
           grad.addColorStop(0.75, 'rgba(167, 139, 250, 0.36)');
           grad.addColorStop(1, 'rgba(167, 139, 250, 0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.ellipse(0, seatY + 2, drawW * 0.44, 5.5, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          poseCurCtx.fillStyle = grad;
+          poseCurCtx.beginPath();
+          poseCurCtx.ellipse(0, seatY + 2, drawW * 0.44, 5.5, 0, 0, Math.PI * 2);
+          poseCurCtx.fill();
+          poseCurCtx.restore();
         }
 
-        ctx.shadowBlur = 0;
-        ctx.shadowColor = 'transparent';
+        poseCurCtx.shadowBlur = 0;
+        poseCurCtx.shadowColor = 'transparent';
 
-        // 1) Draw crisp 60 FPS articulated legs cleanly below skirt / knees (feet planted flat when standing!)
+        // 1) Draw crisp 60 FPS skirt-tucked articulated legs cleanly below dark pleated skirt / knees!
+        const feetFlatNow = plantedFeet || Boolean(rig.meta.isTurn45);
         if (rig.meta.isSide) {
-          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, plantedFeet);
-          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, plantedFeet);
+          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, feetFlatNow, poseCurCtx);
+          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, feetFlatNow, poseCurCtx);
         } else if (legs.L.hip <= legs.R.hip) {
-          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, plantedFeet);
-          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, plantedFeet);
+          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, feetFlatNow, poseCurCtx);
+          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, feetFlatNow, poseCurCtx);
         } else {
-          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, plantedFeet);
-          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, plantedFeet);
+          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, feetFlatNow, poseCurCtx);
+          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, feetFlatNow, poseCurCtx);
         }
 
         // 2) Render INTACT HD upper body via razor-sharp 2x-supersampled CAS WebGL 60 FPS Live2D mesh!
@@ -2315,26 +2471,24 @@
 
         const glRes = renderMeshToGLCanvas(bodyImg, drawW, drawH, rig.meta, deformParams);
         if (glRes) {
-          ctx.drawImage(glCanvas, -drawW / 2 - glRes.padX, -drawH - glRes.padY, glRes.totalW, glRes.totalH);
+          poseCurCtx.drawImage(glCanvas, -drawW / 2 - glRes.padX, -drawH - glRes.padY, glRes.totalW, glRes.totalH);
         } else {
-          ctx.drawImage(bodyImg, -drawW / 2, -drawH, drawW, drawH);
+          poseCurCtx.drawImage(bodyImg, -drawW / 2, -drawH, drawW, drawH);
         }
 
-        // 3) Pixel-locked 60 FPS human-rate blinking & natural lip sync
-        drawFaceExpressions(rig.meta, drawW, drawH, deformParams);
-
-        ctx.restore();
+        // 3) Pixel-locked 60 FPS human-rate blinking
+        drawFaceExpressions(rig.meta, drawW, drawH, deformParams, poseCurCtx);
+        poseCurCtx.restore();
       } else if (img && img.complete && img.naturalWidth > 0) {
-        // Razor-sharp 60 FPS WebGL desk-nap breathing (ZERO shadow blur haze!)
         const aspect = img.naturalWidth / img.naturalHeight;
         const drawH = Math.round(effectiveH);
         const drawW = Math.round(drawH * aspect);
 
-        ctx.save();
-        ctx.translate(drawFeetX, drawFeetY);
-        ctx.scale(pet.facingScaleX, 1);
-        ctx.shadowBlur = 0;
-        ctx.shadowColor = 'transparent';
+        poseCurCtx.save();
+        poseCurCtx.translate(POSE_ANCHOR_X, POSE_ANCHOR_Y);
+        poseCurCtx.scale(pet.facingScaleX, 1);
+        poseCurCtx.shadowBlur = 0;
+        poseCurCtx.shadowColor = 'transparent';
 
         if (isSleepPose) {
           const sleepParams = {
@@ -2359,16 +2513,39 @@
           };
           const glRes = renderMeshToGLCanvas(img, drawW, drawH, RIG_META.orig_sleep_meta, sleepParams);
           if (glRes) {
-            ctx.drawImage(glCanvas, -drawW / 2 - glRes.padX, -drawH - glRes.padY, glRes.totalW, glRes.totalH);
+            poseCurCtx.drawImage(glCanvas, -drawW / 2 - glRes.padX, -drawH - glRes.padY, glRes.totalW, glRes.totalH);
           } else {
-            ctx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
+            poseCurCtx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
           }
         } else {
-          ctx.rotate(pet.tilt);
-          ctx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
+          poseCurCtx.rotate(pet.tilt);
+          poseCurCtx.drawImage(img, -drawW / 2, -drawH, drawW, drawH);
         }
-        ctx.restore();
+        poseCurCtx.restore();
       }
+
+      // Composite current pose (with silky 150ms smoothstep crossfade from previous pose during transitions!)
+      const destX = drawFeetX - POSE_ANCHOR_X;
+      const destY = drawFeetY - POSE_ANCHOR_Y;
+      ctx.save();
+      if (poseFadeT < 1.0) {
+        const ease = poseFadeT * poseFadeT * (3 - 2 * poseFadeT);
+        ctx.globalAlpha = 1 - ease;
+        ctx.drawImage(posePrevCanvas, destX, destY, POSE_BUF_DIP, POSE_BUF_DIP);
+        ctx.globalAlpha = ease;
+        ctx.drawImage(poseCurCanvas, destX, destY, POSE_BUF_DIP, POSE_BUF_DIP);
+      } else {
+        ctx.globalAlpha = 1.0;
+        ctx.drawImage(poseCurCanvas, destX, destY, POSE_BUF_DIP, POSE_BUF_DIP);
+      }
+      ctx.restore();
+
+      // Snapshot current rendered pose into poseLastCanvas for next transition
+      poseLastCtx.save();
+      poseLastCtx.setTransform(1, 0, 0, 1, 0, 0);
+      poseLastCtx.clearRect(0, 0, poseLastCanvas.width, poseLastCanvas.height);
+      poseLastCtx.drawImage(poseCurCanvas, 0, 0);
+      poseLastCtx.restore();
 
       // D. Ambient floating four-pointed stars orbiting gently (hidden in quiet Game Mode standby)
       if (!quietDim) {
@@ -2690,7 +2867,23 @@
         }
       }
       if (status?.action === 'random-show') {
+        pet.forcedPackAction = null;
+        pet.forcedPackTimer = 0;
         chooseNextBehavior(true);
+        return;
+      }
+      if (status?.packAction) {
+        if (status.packAction === 'walk') {
+          pet.forcedPackAction = null;
+          pet.forcedPackTimer = 0;
+          enterBehavior('stroll', true);
+        } else {
+          pet.state = 'idle';
+          pet.vx = 0;
+          pet.isCommanded = false;
+          pet.forcedPackAction = status.packAction;
+          pet.forcedPackTimer = Number(status.duration) || 8.0;
+        }
         return;
       }
       if (status?.action === 'reset-pos') {

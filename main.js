@@ -779,6 +779,19 @@ function updateTrayMenu() {
       },
     },
     {
+      label: '🎭 角色形象动作包（原画动作）',
+      submenu: [
+        { label: '坐姿待机', click: () => triggerActionPackPose('original', 10) },
+        { label: '优雅站立', click: () => triggerActionPackPose('original_stand', 10) },
+        { label: '45° 半侧身转身过渡', click: () => triggerActionPackPose('original_turn45', 8) },
+        { label: '90° 侧身散步（自动转身）', click: () => triggerActionPackPose('walk', 0) },
+        { label: '开心招手', click: () => triggerActionPackPose('original_happy', 8) },
+        { label: '扶眼镜思考', click: () => triggerActionPackPose('original_think', 8) },
+        { label: '下雨撑伞', click: () => triggerActionPackPose('original_umbrella', 12) },
+        { label: '趴桌午睡', click: () => triggerActionPackPose('original_sleep', 12) },
+      ],
+    },
+    {
       label: autoGameDetected
         ? `🎮 自动检测游戏（运行中：${detectedGameName || '游戏'}）`
         : '🎮 自动检测电脑游戏（安静勿扰）',
@@ -1122,10 +1135,24 @@ function buildFriendlyWeatherReport(w) {
   return `${w.city}现在 ${w.condition} ${w.temp}°C（体感 ${w.feelsLike}°C，今日 ${w.tempMin}~${w.tempMax}°C）。${care}`;
 }
 
-function sendPetWeatherNotice(text, action = 'greet_wave') {
+function triggerActionPackPose(packAction, duration = 10) {
+  if (stateConfig.pet.form !== 'original') {
+    stateConfig.pet.form = 'original';
+    applyPetSize();
+    writeJson(FILES.config, stateConfig);
+    broadcastState();
+  }
+  if (petWindow && !petWindow.isDestroyed()) {
+    petWindow.webContents.send('pet:status', { packAction, duration });
+  }
+}
+
+function sendPetWeatherNotice(text, action = 'greet_wave', packAction = null) {
   if (!petWindow || petWindow.isDestroyed()) return;
   petWindow.webContents.send('pet:status', {
-    semanticAction: action,
+    semanticAction: packAction ? undefined : action,
+    packAction: packAction || undefined,
+    duration: packAction ? 10 : undefined,
     bubble: text,
     speak: stateConfig.pet?.voiceEnabled !== false ? cleanSpeechText(text) : undefined,
   });
@@ -1263,7 +1290,11 @@ async function refreshLocalWeather({ announce = false, checkProactive = false, f
       broadcastState();
 
       if (announce) {
-        sendPetWeatherNotice(buildFriendlyWeatherReport(weather), weather.isRain ? 'comfort_hug' : 'greet_wave');
+        sendPetWeatherNotice(
+          buildFriendlyWeatherReport(weather),
+          weather.isRain ? 'comfort_hug' : 'greet_wave',
+          weather.isRain && stateConfig.pet.form === 'original' ? 'original_umbrella' : null
+        );
       } else if (checkProactive) {
         evaluateWeatherProactiveCare(prevWeather, weather);
       }
@@ -1787,6 +1818,19 @@ ipcMain.on('pet:context-menu', () => {
           petWindow.webContents.send('pet:status', { action: 'random-show' });
         }
       },
+    },
+    {
+      label: '🎭 角色形象动作包（原画动作）',
+      submenu: [
+        { label: '坐姿待机', click: () => triggerActionPackPose('original', 10) },
+        { label: '优雅站立', click: () => triggerActionPackPose('original_stand', 10) },
+        { label: '45° 半侧身转身过渡', click: () => triggerActionPackPose('original_turn45', 8) },
+        { label: '90° 侧身散步（自动转身）', click: () => triggerActionPackPose('walk', 0) },
+        { label: '开心招手', click: () => triggerActionPackPose('original_happy', 8) },
+        { label: '扶眼镜思考', click: () => triggerActionPackPose('original_think', 8) },
+        { label: '下雨撑伞', click: () => triggerActionPackPose('original_umbrella', 12) },
+        { label: '趴桌午睡', click: () => triggerActionPackPose('original_sleep', 12) },
+      ],
     },
     {
       label: autoGameDetected
