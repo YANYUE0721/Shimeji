@@ -829,13 +829,13 @@
       },
       original_side: {
         hipYRatio: 0.590, kneeYRatio: 0.785, hipLXRatio: 0.553, hipRXRatio: 0.660, isSide: true, restL: -0.22, restR: 0.22,
+        hasArticulatedArms: true,
+        armN: { px: 212 / 418, py: 248 / 800, rest: -0.34, amp: 0.42 },
+        armF: { px: 295 / 418, py: 290 / 800, rest: 0.28, amp: 0.42 },
         head: { cx: 0.65, cy: 0.16, rx: 0.16, ry: 0.095 },
         chest: { cx: 0.62, cy: 0.39, rx: 0.15, ry: 0.10 },
         hair: { backX: 0.48, top: 0.20, bot: 0.56 },
-        arms: [
-          { cx: 0.44, cy: 0.48, rx: 0.12, ry: 0.15, px: 0.54, py: 0.34, tx: 0.36, ty: 0.64, side: -1, mode: 'walk_swing' },
-          { cx: 0.80, cy: 0.49, rx: 0.12, ry: 0.13, px: 0.70, py: 0.36, tx: 0.89, ty: 0.60, side: 1, mode: 'walk_swing' },
-        ],
+        arms: [],
         tail: { rx: 0.34, ry: 0.57, tx: 0.05, ty: 0.41, rad: 0.09 },
         earL: { cx: 0.59, cy: 0.08, rx: 0.07, ry: 0.05 },
         earR: { cx: 0.72, cy: 0.07, rx: 0.06, ry: 0.045 },
@@ -868,23 +868,32 @@
 
       const meta = RIG_META[fileKey];
       if (meta) {
-        // Load 100% INTACT HD body (ZERO cut holes, ZERO smudged hair patches!) + articulated legs!
+        // Load 100% INTACT HD body + articulated legs (plus articulated front/back arms where split!)
         const body = new Image();
         body.src = `../assets/rig/${fileKey}_body.png`;
         const legL = new Image();
         legL.src = `../assets/rig/${fileKey}_legL.png`;
         const legR = new Image();
         legR.src = `../assets/rig/${fileKey}_legR.png`;
-        rigSprites[k] = { body, legL, legR, meta };
+        let armN = null, armF = null;
+        if (meta.hasArticulatedArms) {
+          armN = new Image();
+          armN.src = `../assets/rig/${fileKey}_armN.png`;
+          armF = new Image();
+          armF.src = `../assets/rig/${fileKey}_armF.png`;
+        }
+        rigSprites[k] = { body, legL, legR, armN, armF, meta };
       }
     }
 
-    // Dual-leg + 60 FPS Live2D continuous physics states!
+    // Dual-leg + articulated-arm + 60 FPS Live2D continuous physics states!
     const legs = {
       L: { hip: 0, knee: 0, lift: 0, shiftX: 0, scaleY: 1 },
       R: { hip: 0, knee: 0, lift: 0, shiftX: 0, scaleY: 1 },
       torsoBobY: 0,
       torsoShiftX: 0,
+      armNear: -0.34,
+      armFar: 0.28,
     };
 
     const joints = {
@@ -2606,6 +2615,28 @@
 
       legs.torsoBobY += (tTorsoBob - legs.torsoBobY) * damp;
       legs.torsoShiftX += (tTorsoShift - legs.torsoShiftX) * damp;
+
+      // Natural human contralateral shoulder-pivot arm swing (synced 180-deg opposite to legs!)
+      const armMeta = rigForLegs?.meta?.hasArticulatedArms ? rigForLegs.meta : RIG_META.original_side;
+      let tArmNear = armMeta.armN.rest;
+      let tArmFar = armMeta.armF.rest;
+      if (pet.state === 'stroll' || pet.state === 'game_micro_stroll' || pet.state === 'approach' || pet.state === 'dash_run') {
+        const isDash = pet.state === 'dash_run';
+        const armScale = isDash ? 1.26 : (pet.state === 'game_micro_stroll' ? 0.68 : 1.0);
+        const swingL = Math.sin(pet.walkPhase);
+        tArmNear = armMeta.armN.rest - swingL * armMeta.armN.amp * armScale;
+        tArmFar = armMeta.armF.rest + swingL * armMeta.armF.amp * armScale;
+      } else if (pet.state === 'airborne') {
+        const rising = pet.vy < 0 ? 1 : -0.4;
+        tArmNear = armMeta.armN.rest - 0.36 * rising;
+        tArmFar = armMeta.armF.rest + 0.30 * rising;
+      } else {
+        const gentle = Math.sin(now * 0.0018) * 0.04;
+        tArmNear = armMeta.armN.rest + gentle;
+        tArmFar = armMeta.armF.rest - gentle;
+      }
+      legs.armNear += (tArmNear - legs.armNear) * damp;
+      legs.armFar += (tArmFar - legs.armFar) * damp;
     }
 
     function updateJointKinematics(now, dt) {
@@ -2839,6 +2870,19 @@
       c.restore();
     }
 
+    function drawArticulatedArm(armImg, drawW, drawH, meta, armCfg, angle, deformParams, c = ctx) {
+      if (!armImg || !armImg.complete || !armImg.naturalWidth) return;
+      // Lock shoulder pivot pixel-accurately to the WebGL torso's live sway/breathing/bobbing!
+      const off = evalLive2DDeform(armCfg.px, armCfg.py, meta, deformParams);
+      const px = -drawW / 2 + (armCfg.px + off.dx) * drawW;
+      const py = -drawH + (armCfg.py + off.dy) * drawH;
+      c.save();
+      c.translate(px, py);
+      c.rotate(angle);
+      c.drawImage(armImg, -drawW * armCfg.px, -drawH * armCfg.py, drawW, drawH);
+      c.restore();
+    }
+
     // ---------- Offscreen HiDPI Pose Crossfade Buffers (150ms silky turnaround & pose transitions!) ----------
     const POSE_BUF_DIP = 520;
     const POSE_ANCHOR_X = 260;
@@ -3056,20 +3100,6 @@
         poseCurCtx.shadowBlur = 0;
         poseCurCtx.shadowColor = 'transparent';
 
-        // 1) Draw crisp 60 FPS skirt-tucked articulated legs cleanly below dark pleated skirt / knees!
-        const feetFlatNow = plantedFeet || Boolean(rig.meta.isTurn45);
-        if (rig.meta.isSide) {
-          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, feetFlatNow, poseCurCtx);
-          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, feetFlatNow, poseCurCtx);
-        } else if (legs.L.hip <= legs.R.hip) {
-          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, feetFlatNow, poseCurCtx);
-          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, feetFlatNow, poseCurCtx);
-        } else {
-          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, feetFlatNow, poseCurCtx);
-          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, feetFlatNow, poseCurCtx);
-        }
-
-        // 2) Render INTACT HD upper body via razor-sharp 2x-supersampled CAS WebGL 60 FPS Live2D mesh!
         const deformParams = {
           time: tSec,
           aspect,
@@ -3091,6 +3121,25 @@
           ahoge: joints.ahoge,
         };
 
+        // 0) Draw articulated far arm cleanly BEHIND torso & legs when walking sideways!
+        if (rig.meta.hasArticulatedArms && rig.armF) {
+          drawArticulatedArm(rig.armF, drawW, drawH, rig.meta, rig.meta.armF, legs.armFar, deformParams, poseCurCtx);
+        }
+
+        // 1) Draw crisp 60 FPS skirt-tucked articulated legs cleanly below dark pleated skirt / knees!
+        const feetFlatNow = plantedFeet || Boolean(rig.meta.isTurn45);
+        if (rig.meta.isSide) {
+          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, feetFlatNow, poseCurCtx);
+          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, feetFlatNow, poseCurCtx);
+        } else if (legs.L.hip <= legs.R.hip) {
+          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, feetFlatNow, poseCurCtx);
+          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, feetFlatNow, poseCurCtx);
+        } else {
+          drawArticulatedLeg(rig.legL, drawW, drawH, rig.meta, 'L', legs.L, feetFlatNow, poseCurCtx);
+          drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, feetFlatNow, poseCurCtx);
+        }
+
+        // 2) Render INTACT HD upper body via razor-sharp 2x-supersampled CAS WebGL 60 FPS Live2D mesh!
         const glRes = renderMeshToGLCanvas(bodyImg, drawW, drawH, rig.meta, deformParams);
         if (glRes) {
           poseCurCtx.drawImage(glCanvas, -drawW / 2 - glRes.padX, -drawH - glRes.padY, glRes.totalW, glRes.totalH);
@@ -3100,6 +3149,11 @@
 
         // 3) Pixel-locked 60 FPS human-rate blinking
         drawFaceExpressions(rig.meta, drawW, drawH, deformParams, poseCurCtx);
+
+        // 4) Draw articulated near arm cleanly ON TOP of torso with full natural shoulder-pivot swing!
+        if (rig.meta.hasArticulatedArms && rig.armN) {
+          drawArticulatedArm(rig.armN, drawW, drawH, rig.meta, rig.meta.armN, legs.armNear, deformParams, poseCurCtx);
+        }
         poseCurCtx.restore();
       } else if (img && img.complete && img.naturalWidth > 0) {
         const aspect = img.naturalWidth / img.naturalHeight;
