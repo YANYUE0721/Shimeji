@@ -210,7 +210,7 @@ function renderHeaderAndTheme() {
   headerAvatar.src =
     card && !card.useBuiltinSprites && card.customImageDataUrl
       ? card.customImageDataUrl
-      : '../assets/icon.png';
+      : '../assets/avatar.png';
 
   btnModeCasual.className = 'mode-btn' + (cfg.mode === 'casual' ? ' active-casual' : '');
   btnModeEfficiency.className = 'mode-btn' + (cfg.mode === 'efficiency' ? ' active-efficiency' : '');
@@ -563,7 +563,7 @@ function renderCardsView() {
   state.cards.forEach((card) => {
     const item = document.createElement('div');
     item.className = 'char-item' + (card.id === active?.id ? ' active' : '');
-    const thumbSrc = !card.useBuiltinSprites && card.customImageDataUrl ? card.customImageDataUrl : '../assets/icon.png';
+    const thumbSrc = !card.useBuiltinSprites && card.customImageDataUrl ? card.customImageDataUrl : '../assets/avatar.png';
     item.innerHTML = `
       <img class="char-thumb" src="${thumbSrc}" alt="" />
       <div class="char-info">

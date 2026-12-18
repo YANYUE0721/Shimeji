@@ -40,19 +40,51 @@
     "hipRXRatio": 0.6688664596273292
   },
   "original_side": {
-    "width": 494,
-    "height": 796,
-    "hipYRatio": 0.5942211055276382,
-    "kneeYRatio": 0.7449748743718593,
-    "hipLXRatio": 0.5285740716555657,
-    "hipRXRatio": 0.6594699992434836
+    "width": 484,
+    "height": 800,
+    "hipYRatio": 0.7075,
+    "kneeYRatio": 0.8275,
+    "hipLXRatio": 0.5539713062215312,
+    "hipRXRatio": 0.7062830450182229
   },
   "original": {
-    "width": 489,
-    "height": 796,
-    "hipYRatio": 0.6042713567839196,
-    "kneeYRatio": 0.7537688442211056,
-    "hipLXRatio": 0.4160655013307848,
-    "hipRXRatio": 0.4901220516521852
+    "width": 428,
+    "height": 800,
+    "hipYRatio": 0.655,
+    "kneeYRatio": 0.655,
+    "hipLXRatio": 0.319562786637248,
+    "hipRXRatio": 0.5391463934357349
+  },
+  "orig_sit": {
+    "width": 428,
+    "height": 800,
+    "hipYRatio": 0.655,
+    "kneeYRatio": 0.655,
+    "hipLXRatio": 0.319562786637248,
+    "hipRXRatio": 0.5391463934357349
+  },
+  "orig_happy": {
+    "width": 434,
+    "height": 800,
+    "hipYRatio": 0.67,
+    "kneeYRatio": 0.67,
+    "hipLXRatio": 0.3469582798971571,
+    "hipRXRatio": 0.49915473684856443
+  },
+  "orig_think": {
+    "width": 336,
+    "height": 800,
+    "hipYRatio": 0.6625,
+    "kneeYRatio": 0.6625,
+    "hipLXRatio": 0.34583671110310454,
+    "hipRXRatio": 0.5549837937719617
+  },
+  "orig_drag": {
+    "width": 326,
+    "height": 800,
+    "hipYRatio": 0.6275,
+    "kneeYRatio": 0.7474999999999999,
+    "hipLXRatio": 0.39531590543207823,
+    "hipRXRatio": 0.5986514265603379
   }
 }

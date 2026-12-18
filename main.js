@@ -77,10 +77,10 @@ const FILES = {
 const DEFAULT_CARD = {
   id: 'starlight-default',
   name: 'Gamini',
-  subtitle: '星辰猫耳桌面伙伴',
+  subtitle: '猫耳桌面 AI 伙伴',
   systemPrompt:
-    '你是“Gamini”，一位陪伴在用户桌面上的星辰猫耳少女 AI 伙伴。你有着蓝紫渐变长发与粉金异色瞳，聪明、温柔、有灵气且真诚。无论在日常闲聊还是效率协助时，你都记住与用户的点滴，不做作、不说教，自然而清晰地回应用户。',
-  greeting: '嗨～我是 Gamini，已经在你的桌面安家啦！点我随时聊天，顶部可以一键切换「自由闲聊」和「效率助手」模式哦 ✨',
+    '你是“Gamini”，一位陪伴在用户桌面上的猫耳 AI 伙伴，戴着细框圆眼镜、穿着米色西装外套与白T恤，聪明、温柔、自然且真诚。请直接用自然口语和用户聊天，严禁输出任何括号里的动作/神态旁白（例如“翻看一下星辰笔记”“晃晃尾巴”“歪头笑”等），不做作、不说教，自然清晰地回应用户。',
+  greeting: '嗨～我是 Gamini，随时点我就能聊天，顶部可以一键切换「闲聊」和「效率」模式。',
   casualTemp: 1.2,
   efficiencyTemp: 0.35,
   topP: 0.95,
@@ -100,7 +100,7 @@ const DEFAULT_CONFIG = {
       topP: 0.95,
       maxTokens: 2048,
       extraPrompt:
-        '【当前模式：自由闲聊】请用自然、轻松、生动、有温度的口语风格和用户聊天，可以适度带一点可爱的语气与陪伴感，像熟悉的好朋友一样自由交流，避免生硬的列表体和说教。',
+        '【当前模式：自由闲聊】请用自然、轻松、有温度的日常口语和用户聊天，像熟悉的好朋友一样真诚交流。禁止输出括号舞台动作旁白（如“翻看星辰笔记”“晃尾巴”等），避免生硬列表和说教。',
     },
     efficiency: {
       temperature: 0.35,
@@ -194,6 +194,27 @@ let stateMemory = readJson(FILES.memory, DEFAULT_MEMORY);
 let stateCards = readJson(FILES.cards, [DEFAULT_CARD]);
 if (!Array.isArray(stateCards) || stateCards.length === 0) {
   stateCards = [structuredClone(DEFAULT_CARD)];
+}
+
+// Auto-upgrade legacy built-in default persona & casual prompt so cheesy "星辰笔记"/stage-direction phrasing is removed cleanly
+let migratedDefaults = false;
+const defaultCardEntry = stateCards.find((c) => c.id === 'starlight-default');
+if (defaultCardEntry && typeof defaultCardEntry.systemPrompt === 'string' && defaultCardEntry.systemPrompt.includes('星辰猫耳少女')) {
+  defaultCardEntry.subtitle = DEFAULT_CARD.subtitle;
+  defaultCardEntry.systemPrompt = DEFAULT_CARD.systemPrompt;
+  defaultCardEntry.greeting = DEFAULT_CARD.greeting;
+  migratedDefaults = true;
+}
+if (
+  stateConfig.modes?.casual?.extraPrompt &&
+  stateConfig.modes.casual.extraPrompt.includes('可以适度带一点可爱的语气与陪伴感')
+) {
+  stateConfig.modes.casual.extraPrompt = DEFAULT_CONFIG.modes.casual.extraPrompt;
+  migratedDefaults = true;
+}
+if (migratedDefaults) {
+  writeJson(FILES.config, stateConfig);
+  writeJson(FILES.cards, stateCards);
 }
 
 // Ensure initial files exist
