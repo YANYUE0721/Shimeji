@@ -17,7 +17,7 @@
       height: 100vh;
       overflow: hidden;
       background: transparent;
-      font-family: 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
+      font-family: 'Google Sans', 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
     }
 
     #stageCanvas {
@@ -29,25 +29,25 @@
       pointer-events: none;
     }
 
-    /* Crisp solid speech broadcast bubble anchored above Gamini (Default: pure white, toggleable to pure black) */
+    /* Google Material 3 Speech Broadcast Card (Pure white default, authentic Gemini dark toggle) */
     #bubble {
       position: fixed;
       left: 0;
       top: 0;
-      transform: translate(-50%, -100%) scale(0.92);
+      transform: translate(-50%, -100%) scale(0.94);
       min-width: 96px;
       max-width: 280px;
-      padding: 9px 14px;
-      border-radius: 14px;
+      padding: 10px 15px;
+      border-radius: 18px;
       background: #ffffff;
-      border: 1.5px solid #e4e4ec;
-      color: #18181b;
-      font-size: 12.5px;
-      line-height: 1.5;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+      border: 1px solid #e3e3e3;
+      color: #1f1f1f;
+      font-size: 13px;
+      line-height: 1.55;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.11), 0 1px 3px rgba(0, 0, 0, 0.06);
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+      transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.2, 0, 0, 1), background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
       z-index: 30;
     }
 
@@ -55,26 +55,26 @@
       content: '';
       position: absolute;
       left: 50%;
-      bottom: -6px;
-      width: 10px;
-      height: 10px;
+      bottom: -5px;
+      width: 9px;
+      height: 9px;
       background: #ffffff;
-      border-right: 1.5px solid #e4e4ec;
-      border-bottom: 1.5px solid #e4e4ec;
+      border-right: 1px solid #e3e3e3;
+      border-bottom: 1px solid #e3e3e3;
       transform: translateX(-50%) rotate(45deg);
     }
 
     #bubble.theme-dark {
-      background: #141418;
-      border-color: #2f2f38;
-      color: #f5f5f7;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+      background: #1e1f20;
+      border-color: #333537;
+      color: #e3e3e3;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 1px 3px rgba(0, 0, 0, 0.3);
     }
 
     #bubble.theme-dark::after {
-      background: #141418;
-      border-right-color: #2f2f38;
-      border-bottom-color: #2f2f38;
+      background: #1e1f20;
+      border-right-color: #333537;
+      border-bottom-color: #333537;
     }
 
     #bubble.show {
@@ -96,16 +96,16 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-top: 6px;
-      padding-top: 5px;
-      border-top: 1px solid #ececf2;
-      font-size: 10.5px;
-      color: #71717a;
+      margin-top: 7px;
+      padding-top: 6px;
+      border-top: 1px solid #edf0f5;
+      font-size: 11px;
+      color: #5f6368;
     }
 
     #bubble.theme-dark .bubble-footer {
-      border-top-color: #2a2a33;
-      color: #a1a1aa;
+      border-top-color: #2d2e31;
+      color: #9aa0a6;
     }
 
     .bubble-footer.visible {
@@ -115,54 +115,84 @@
     .bubble-close {
       border: none;
       background: transparent;
-      color: #71717a;
+      color: #5f6368;
       cursor: pointer;
       font-size: 11px;
       padding: 0 3px;
     }
 
     .bubble-close:hover {
-      color: #18181b;
+      color: #1f1f1f;
     }
 
     #bubble.theme-dark .bubble-close {
-      color: #a1a1aa;
+      color: #9aa0a6;
     }
 
     #bubble.theme-dark .bubble-close:hover {
-      color: #ffffff;
+      color: #e3e3e3;
     }
 
+    /* Clean Google Material 3 Hover Status Chip (floats gently above head, never covering feet) */
     #modePill {
       position: fixed;
       left: 0;
       top: 0;
-      transform: translate(-50%, 0);
-      padding: 2px 9px;
+      transform: translate(-50%, -100%) translateY(4px);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 11px 4px 9px;
       border-radius: 999px;
-      font-size: 10.5px;
-      font-weight: 600;
-      color: #fff;
-      background: linear-gradient(135deg, rgba(236, 72, 153, 0.88), rgba(139, 92, 246, 0.92));
-      border: 1px solid rgba(255, 255, 255, 0.34);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      color: #3c4043;
+      background: #ffffff;
+      border: 1px solid #e3e3e3;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.05);
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.2s ease, background 0.3s ease;
+      transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.2, 0, 0, 1), background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
       z-index: 25;
       white-space: nowrap;
     }
 
-    #modePill.efficiency {
-      background: linear-gradient(135deg, rgba(56, 189, 248, 0.9), rgba(99, 102, 241, 0.94));
+    #modePill::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #4285f4, #9b72cb);
+      flex-shrink: 0;
     }
 
-    #modePill.game-mode {
-      background: linear-gradient(135deg, rgba(16, 185, 129, 0.88), rgba(79, 70, 229, 0.92));
+    #modePill.efficiency::before {
+      background: #1a73e8;
+    }
+
+    #modePill.game-mode::before {
+      background: #188038;
+    }
+
+    #modePill.theme-dark {
+      background: #1e1f20;
+      border-color: #333537;
+      color: #e3e3e3;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    }
+
+    #modePill.theme-dark.efficiency::before {
+      background: #8ab4f8;
+    }
+
+    #modePill.theme-dark.game-mode::before {
+      background: #81c995;
     }
 
     #modePill.show {
       opacity: 1;
+      transform: translate(-50%, -100%) translateY(0);
     }
   </style>
 </head>
@@ -175,7 +205,7 @@
       <button class="bubble-close" id="bubbleClose" title="关闭播报">✕</button>
     </div>
   </div>
-  <div id="modePill">✦ 自由闲聊</div>
+  <div id="modePill">自由闲聊</div>
 
   <script>
     const canvas = document.getElementById('stageCanvas');
@@ -957,10 +987,11 @@
       const gaming = isGameMode();
       const isDark = appState.config.pet?.theme === 'dark';
       bubbleEl.classList.toggle('theme-dark', isDark);
+      modePillEl.classList.toggle('theme-dark', isDark);
       const autoName = appState.runtime?.autoGameDetected ? appState.runtime.detectedGameName : '';
       modePillEl.textContent = gaming
-        ? (autoName ? `🎮 游戏中 · ${autoName.slice(0, 12)}` : '🎮 游戏勿扰')
-        : (mode === 'efficiency' ? '⚡ 效率助手' : '✦ 自由闲聊');
+        ? (autoName ? `游戏中 · ${autoName.slice(0, 12)}` : '游戏勿扰')
+        : (mode === 'efficiency' ? '效率助手' : '自由闲聊');
       modePillEl.classList.toggle('game-mode', gaming);
       modePillEl.classList.toggle('efficiency', !gaming && mode === 'efficiency');
 
@@ -2403,9 +2434,10 @@
       bubbleEl.style.left = `${bubbleX}px`;
       bubbleEl.style.top = `${bubbleY}px`;
 
-      modePillEl.style.left = `${pet.x}px`;
-      modePillEl.style.top = `${Math.min(TOP_CLIP + viewH - 24, TOP_CLIP + pet.y - 24)}px`;
-      modePillEl.classList.toggle('show', isHovered && !isDragging);
+      const bubbleShowing = bubbleEl.classList.contains('show');
+      modePillEl.style.left = `${Math.max(64, Math.min(viewW - 64, pet.x))}px`;
+      modePillEl.style.top = `${Math.max(SAFE_TOP_Y + 32, TOP_CLIP + pet.y - b.height - 8)}px`;
+      modePillEl.classList.toggle('show', isHovered && !isDragging && !bubbleShowing);
 
       // Report bounding rect at ~50fps whenever moving & chat is open so dialog follows Gamini smoothly!
       const isMovingNow =

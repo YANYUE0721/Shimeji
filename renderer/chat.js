@@ -119,6 +119,7 @@ const headerName = document.getElementById('headerName');
 const headerSub = document.getElementById('headerSub');
 const btnModeCasual = document.getElementById('btnModeCasual');
 const btnModeEfficiency = document.getElementById('btnModeEfficiency');
+const btnQuickTheme = document.getElementById('btnQuickTheme');
 const btnMiniMode = document.getElementById('btnMiniMode');
 const btnExpand = document.getElementById('btnExpand');
 const btnHide = document.getElementById('btnHide');
@@ -155,6 +156,18 @@ function switchView(viewName) {
   if (viewName === 'settings') renderSettingsView();
 }
 
+function resizeChatInput() {
+  if (document.body.classList.contains('mini-mode')) {
+    chatInput.style.height = '34px';
+    chatInput.style.overflowY = 'hidden';
+    return;
+  }
+  chatInput.style.height = 'auto';
+  const nextH = Math.min(112, Math.max(32, chatInput.scrollHeight));
+  chatInput.style.height = nextH + 'px';
+  chatInput.style.overflowY = chatInput.scrollHeight > 112 ? 'auto' : 'hidden';
+}
+
 function updateTokenEstimate() {
   if (!state.config) return;
   const card = getActiveCard();
@@ -180,7 +193,7 @@ function updateTokenEstimate() {
     estimateTokens(chatInput.value || '');
 
   const total = prefixTokens + windowTokens;
-  tokenEstimateText.innerHTML = `本次发送预估：<span class="token-highlight">~${total}</span> Tokens (缓存前缀 ~${prefixTokens} + 窗口 ~${windowTokens})`;
+  tokenEstimateText.innerHTML = `预估 <span class="token-highlight">~${total}</span> Tokens · 缓存 ~${prefixTokens}`;
 }
 
 function renderHeaderAndTheme() {
@@ -188,11 +201,11 @@ function renderHeaderAndTheme() {
   if (!cfg) return;
   const card = getActiveCard();
 
-  document.body.classList.toggle('theme-dark', cfg.pet?.theme === 'dark');
+  const isDark = cfg.pet?.theme === 'dark';
+  document.body.classList.toggle('theme-dark', isDark);
 
   headerName.textContent = card?.name || 'Gamini';
-  headerSub.textContent =
-    cfg.mode === 'efficiency' ? '⚡ 效率助手模式 · 持续记忆' : '✦ 自由闲聊模式 · 持续记忆';
+  headerSub.textContent = cfg.mode === 'efficiency' ? '效率助手' : '自由闲聊';
   headerAvatar.src =
     card && !card.useBuiltinSprites && card.customImageDataUrl
       ? card.customImageDataUrl
@@ -204,24 +217,24 @@ function renderHeaderAndTheme() {
   const sizeMode = cfg.pet?.chatSizeMode || (cfg.pet?.expandedChat ? 'expanded' : 'normal');
   const isMini = sizeMode === 'mini';
   document.body.classList.toggle('mini-mode', isMini);
-  chatInput.placeholder = isMini
-    ? '和 Gamini 说点什么… (Enter 发送)'
-    : '和 Gamini 说点什么… (Enter 发送，Shift+Enter 换行)';
+  chatInput.placeholder = '问问 Gamini';
   if (isMini) {
     document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === 'chat'));
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-chat'));
   }
 
-  btnToggleForm.textContent = cfg.pet?.form === 'original' ? '切换：Q版' : '切换：原画';
-  btnMiniMode.textContent = isMini ? '▴' : '▾';
-  btnMiniMode.title = isMini ? '展开完整聊天面板' : '收窄为迷你输入小窗（立绘头顶播报）';
-  btnExpand.textContent = sizeMode === 'expanded' ? '⤡' : '⤢';
+  btnToggleForm.textContent = cfg.pet?.form === 'original' ? '切 Q版' : '切 原画';
+  btnQuickTheme.title = isDark ? '切换为纯白主题' : '切换为深黑主题';
+  btnMiniMode.title = isMini ? '展开完整聊天面板' : '收窄为迷你输入条';
+  btnExpand.classList.toggle('is-expanded', sizeMode === 'expanded');
+  btnExpand.title = sizeMode === 'expanded' ? '还原窗口大小' : '放大窗口';
   btnQuickModel.textContent = cfg.model || 'deepseek-chat';
 
   const enabledFactsCount = (state.memory.facts || []).filter((f) => f.enabled !== false).length;
   const turns = cfg.memorySettings?.recentWindowTurns || 8;
-  statusMemoryHint.textContent = `窗口 ${turns} 轮 · 记忆 ${enabledFactsCount} 条`;
+  statusMemoryHint.textContent = `${turns} 轮 · ${enabledFactsCount} 条记忆`;
 
+  resizeChatInput();
   updateTokenEstimate();
 }
 
@@ -231,10 +244,12 @@ function renderMessages() {
   if (msgs.length === 0) {
     messagesList.innerHTML = `
       <div class="empty-state">
-        <img src="../assets/chibi_idle.png" alt="Gamini" />
-        <h3>嗨，我是${escapeHtml(card?.name || 'Gamini')} ✦</h3>
-        <p>${escapeHtml(card?.greeting || '点击顶部可以随时在「自由闲聊」和「效率助手」之间切换，我们的对话会自动持续记忆且极省 Token。')}</p>
-        ${!state.config?.apiKey ? '<p style="margin-top:10px;color:#fbbf24;">⚠️ 请先点「⚙️ 设置」填入 DeepSeek API Key 即可开聊</p>' : ''}
+        <svg class="empty-sparkle" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="url(#gmSparkleGrad)" d="M12 2C12.6 7.2 16.8 11.4 22 12C16.8 12.6 12.6 16.8 12 22C11.4 16.8 7.2 12.6 2 12C7.2 11.4 11.4 7.2 12 2Z" />
+        </svg>
+        <h3>你好，我是 ${escapeHtml(card?.name || 'Gamini')}</h3>
+        <p>${escapeHtml(card?.greeting || '随时可在顶部切换「闲聊」与「效率」，持续记忆且自动省 Token。')}</p>
+        ${!state.config?.apiKey ? '<p style="margin-top:10px;color:var(--accent);font-weight:500;">请先前往「设置」填入 DeepSeek API Key</p>' : ''}
       </div>
     `;
     return;
@@ -255,12 +270,12 @@ function renderMessages() {
         if (isStreaming && index === streamingMsgIndex && !msg.content) {
           details.open = true;
         }
-        details.innerHTML = `<summary>✦ 深度思考过程</summary><div class="reasoning-content">${escapeHtml(msg.reasoning)}</div>`;
+        details.innerHTML = `<summary>深度思考过程</summary><div class="reasoning-content">${escapeHtml(msg.reasoning)}</div>`;
         bubble.appendChild(details);
       }
       const body = document.createElement('div');
       body.className = 'md-body';
-      body.innerHTML = msg.content ? renderMarkdown(msg.content) : '<span style="opacity:.6">星光汇聚中…</span>';
+      body.innerHTML = msg.content ? renderMarkdown(msg.content) : '<span style="color:var(--text-muted)">思考中…</span>';
       bubble.appendChild(body);
     } else {
       bubble.style.whiteSpace = 'pre-wrap';
@@ -272,8 +287,7 @@ function renderMessages() {
     const timeStr = msg.timestamp
       ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       : '';
-    const modeTag = msg.mode === 'efficiency' ? '⚡效率' : '✦闲聊';
-    meta.innerHTML = `<span>${timeStr} · ${modeTag}</span>`;
+    meta.innerHTML = `<span>${timeStr}</span>`;
 
     const actions = document.createElement('div');
     actions.className = 'msg-actions';
@@ -281,13 +295,14 @@ function renderMessages() {
     if (msg.role === 'user') {
       const editBtn = document.createElement('button');
       editBtn.className = 'msg-act-btn';
-      editBtn.textContent = '编辑重发';
+      editBtn.textContent = '编辑';
       editBtn.onclick = () => {
         if (isStreaming) return;
         chatInput.value = msg.content;
         state.conversation.messages = state.conversation.messages.slice(0, index);
         window.petAPI.saveConversation(state.conversation);
         renderMessages();
+        resizeChatInput();
         updateTokenEstimate();
         chatInput.focus();
       };
@@ -295,7 +310,7 @@ function renderMessages() {
     } else {
       const regenBtn = document.createElement('button');
       regenBtn.className = 'msg-act-btn';
-      regenBtn.textContent = '重新生成';
+      regenBtn.textContent = '重试';
       regenBtn.onclick = () => regenerateFrom(index);
       actions.appendChild(regenBtn);
     }
@@ -305,7 +320,7 @@ function renderMessages() {
     copyBtn.textContent = '复制';
     copyBtn.onclick = () => {
       navigator.clipboard.writeText(msg.content || '');
-      showToast('已复制消息内容');
+      showToast('已复制');
     };
     actions.appendChild(copyBtn);
 
@@ -322,7 +337,20 @@ function renderMessages() {
     actions.appendChild(delBtn);
 
     meta.appendChild(actions);
-    row.appendChild(bubble);
+
+    if (msg.role === 'assistant') {
+      const aiWrap = document.createElement('div');
+      aiWrap.className = 'ai-wrap';
+      aiWrap.innerHTML = `
+        <svg class="ai-sparkle" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="url(#gmSparkleGrad)" d="M12 2C12.6 7.2 16.8 11.4 22 12C16.8 12.6 12.6 16.8 12 22C11.4 16.8 7.2 12.6 2 12C7.2 11.4 11.4 7.2 12 2Z" />
+        </svg>
+      `;
+      aiWrap.appendChild(bubble);
+      row.appendChild(aiWrap);
+    } else {
+      row.appendChild(bubble);
+    }
     row.appendChild(meta);
     messagesList.appendChild(row);
   });
@@ -349,13 +377,13 @@ async function sendCurrentMessage() {
   if (!text) return;
 
   if (!state.config?.apiKey) {
-    showToast('请先在「⚙️ 设置」中填写 DeepSeek API Key');
+    showToast('请先在「设置」中填写 DeepSeek API Key');
     switchView('settings');
     return;
   }
 
   chatInput.value = '';
-  chatInput.style.height = 'auto';
+  resizeChatInput();
 
   state.conversation.messages.push({
     role: 'user',
@@ -375,8 +403,9 @@ async function regenerateFrom(assistantIndex) {
 
 async function executeAssistantReply() {
   isStreaming = true;
-  btnSend.textContent = '停止';
   btnSend.classList.add('stop');
+  btnSend.title = '停止生成';
+  btnSend.setAttribute('aria-label', '停止生成');
 
   const snapshot = state.conversation.messages.slice();
   const aiMsg = {
@@ -409,13 +438,14 @@ async function executeAssistantReply() {
       }
     }
   } catch (err) {
-    aiMsg.content = `⚠️ 请求失败：${err.message || err}`;
+    aiMsg.content = `请求失败：${err.message || err}`;
     showToast('调用 DeepSeek 失败，请检查 API Key 或网络');
   } finally {
     isStreaming = false;
     streamingMsgIndex = -1;
-    btnSend.textContent = '发送';
     btnSend.classList.remove('stop');
+    btnSend.title = '发送 (Enter)';
+    btnSend.setAttribute('aria-label', '发送');
     renderMessages();
     updateTokenEstimate();
   }
@@ -453,7 +483,7 @@ function renderMemoryView() {
   factList.innerHTML = '';
   const facts = mem.facts || [];
   if (facts.length === 0) {
-    factList.innerHTML = '<p class="hint">暂无长期记忆条目。聊天后点击「✨ 立即智能整理」自动提炼，或直接在上方手动添加。</p>';
+    factList.innerHTML = '<p class="hint">暂无长期记忆条目。聊天后点击「立即整理」自动提炼，或直接在上方手动添加。</p>';
     return;
   }
 
@@ -495,21 +525,22 @@ async function triggerMemoryCompress(btnEl) {
     showToast('请先填写 DeepSeek API Key');
     return;
   }
-  const prevText = btnEl.textContent;
+  const labelEl = btnEl.querySelector('span') || btnEl;
+  const prevText = labelEl.textContent;
   btnEl.disabled = true;
-  btnEl.textContent = '整理中…';
+  labelEl.textContent = '整理中…';
   try {
     const res = await window.petAPI.compressMemory({ forceAll: true });
     if (res.skipped) {
       showToast(res.reason || '暂无需要整理的新对话');
     } else {
-      showToast(`整理完成！浓缩 ${res.compressedMessages} 条对话，新增 ${res.addedCount} 条记忆`);
+      showToast(`整理完成，浓缩 ${res.compressedMessages} 条对话，新增 ${res.addedCount} 条记忆`);
     }
   } catch (err) {
     showToast(err.message || '记忆整理失败');
   } finally {
     btnEl.disabled = false;
-    btnEl.textContent = prevText;
+    labelEl.textContent = prevText;
   }
 }
 
@@ -564,6 +595,10 @@ function renderSettingsView() {
   const scale = cfg.pet?.scale || 1.0;
   document.getElementById('cfgPetScale').value = scale;
   document.getElementById('lblPetScale').textContent = `${Math.round(scale * 100)}%`;
+  const isDark = cfg.pet?.theme === 'dark';
+  document.getElementById('btnThemeLight').classList.toggle('primary', !isDark);
+  document.getElementById('btnThemeDark').classList.toggle('primary', isDark);
+
   document.getElementById('cfgAutoGameDetect').checked = cfg.pet?.autoGameDetect !== false;
   document.getElementById('cfgGameMode').checked = Boolean(cfg.pet?.gameMode);
   document.getElementById('cfgBroadcastOnPet').checked = cfg.pet?.broadcastOnPet !== false;
@@ -572,7 +607,7 @@ function renderSettingsView() {
   document.getElementById('cfgMiniChatMode').checked = (cfg.pet?.chatSizeMode || 'normal') === 'mini';
   document.getElementById('cfgPetWander').checked = cfg.pet?.wander !== false;
   document.getElementById('cfgAlwaysOnTop').checked = Boolean(cfg.pet?.alwaysOnTop);
-  document.getElementById('dataDirText').textContent = `绿色本地数据目录：${state.dataDir}`;
+  document.getElementById('dataDirText').textContent = `本地数据目录：${state.dataDir}`;
 }
 
 // ---------- Event Bindings ----------
@@ -581,6 +616,12 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
 });
 
 btnHide.onclick = () => window.petAPI.hideChat();
+
+btnQuickTheme.onclick = () => {
+  const nextTheme = state.config?.pet?.theme === 'dark' ? 'light' : 'dark';
+  window.petAPI.saveConfig({ pet: { ...state.config.pet, theme: nextTheme } });
+  showToast(nextTheme === 'dark' ? '已切换为深黑主题' : '已切换为纯白主题');
+};
 
 btnMiniMode.onclick = () => {
   const curMode = state.config.pet?.chatSizeMode || (state.config.pet?.expandedChat ? 'expanded' : 'normal');
@@ -606,12 +647,12 @@ btnExpand.onclick = () => {
 
 btnModeCasual.onclick = () => {
   window.petAPI.saveConfig({ mode: 'casual' });
-  showToast('已切换至 ✦ 自由闲聊模式');
+  showToast('已切换为自由闲聊模式');
 };
 
 btnModeEfficiency.onclick = () => {
   window.petAPI.saveConfig({ mode: 'efficiency' });
-  showToast('已切换至 ⚡ 效率助手模式');
+  showToast('已切换为效率助手模式');
 };
 
 btnToggleForm.onclick = () => {
@@ -643,8 +684,7 @@ chatInput.addEventListener('focus', () => { chatInputFocused = true; syncTypingS
 chatInput.addEventListener('blur', () => { chatInputFocused = false; syncTypingState(); });
 
 chatInput.addEventListener('input', () => {
-  chatInput.style.height = 'auto';
-  chatInput.style.height = Math.min(130, chatInput.scrollHeight) + 'px';
+  resizeChatInput();
   updateTokenEstimate();
   syncTypingState();
 });
@@ -816,15 +856,15 @@ document.getElementById('cfgPetScale').onchange = (e) => {
 
 document.getElementById('cfgAutoGameDetect').onchange = (e) => {
   window.petAPI.saveConfig({ pet: { ...state.config.pet, autoGameDetect: e.target.checked } });
-  showToast(e.target.checked ? '🎮 已开启自动检测电脑游戏' : '已关闭自动游戏检测');
+  showToast(e.target.checked ? '已开启自动检测电脑游戏' : '已关闭自动游戏检测');
 };
 
 document.getElementById('cfgGameMode').onchange = (e) => {
   window.petAPI.saveConfig({ pet: { ...state.config.pet, gameMode: e.target.checked } });
   window.petAPI.setPetStatus({
-    bubble: e.target.checked ? '🎮 游戏模式开启，我乖乖安静看你玩～' : '游戏模式已关闭，我又可以自由活动啦 ✦',
+    bubble: e.target.checked ? '游戏模式开启，我乖乖安静看你玩～' : '游戏模式已关闭，我又可以自由活动啦',
   });
-  showToast(e.target.checked ? '🎮 已开启游戏模式（安静勿扰）' : '已关闭游戏模式');
+  showToast(e.target.checked ? '已开启游戏模式（安静勿扰）' : '已关闭游戏模式');
 };
 
 document.getElementById('cfgBroadcastOnPet').onchange = (e) => {
@@ -834,7 +874,7 @@ document.getElementById('cfgBroadcastOnPet').onchange = (e) => {
 
 document.getElementById('cfgActivitySense').onchange = (e) => {
   window.petAPI.saveConfig({ pet: { ...state.config.pet, activitySense: e.target.checked } });
-  showToast(e.target.checked ? '👀 已开启智能场景感知（100%反作弊安全）' : '已关闭智能场景感知');
+  showToast(e.target.checked ? '已开启智能场景感知（反作弊安全）' : '已关闭智能场景感知');
 };
 
 document.getElementById('cfgVoiceEnabled').onchange = (e) => {
@@ -842,7 +882,7 @@ document.getElementById('cfgVoiceEnabled').onchange = (e) => {
   if (e.target.checked) {
     window.petAPI.setPetStatus({ speak: '嗨，语音播报已经打开啦！' });
   }
-  showToast(e.target.checked ? '🔊 已开启 Gamini 中文语音播报' : '已静音 Gamini 语音播报');
+  showToast(e.target.checked ? '已开启中文语音播报' : '已静音语音播报');
 };
 
 document.getElementById('cfgMiniChatMode').onchange = (e) => {
