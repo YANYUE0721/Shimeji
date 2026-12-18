@@ -241,6 +241,16 @@
     let viewW = window.innerWidth;
     let viewH = window.innerHeight;
 
+    const l2dState = {
+      app: null,
+      model: null,
+      loadedUrl: '',
+      loadingUrl: '',
+      lastError: '',
+      active: false,
+      lastMotionAt: 0,
+    };
+
     // HiDPI canvas setup
     let dpr = window.devicePixelRatio || 1;
     function resizeCanvas() {
@@ -250,7 +260,7 @@
       canvas.width = Math.round(viewW * dpr);
       canvas.height = Math.round(viewH * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (typeof l2dState !== 'undefined' && l2dState.app) {
+      if (l2dState.app) {
         l2dState.app.renderer.resize(viewW, viewH);
       }
     }
@@ -1090,16 +1100,6 @@
     }
 
     // ---------- 60 FPS Live2D Cubism 2/4/5 Engine (PixiJS + Real Physics, Gaze, Lip-Sync & Motions!) ----------
-    const l2dState = {
-      app: null,
-      model: null,
-      loadedUrl: '',
-      loadingUrl: '',
-      lastError: '',
-      active: false,
-      lastMotionAt: 0,
-    };
-
     function ensureLive2DApp() {
       if (l2dState.app) return l2dState.app;
       if (typeof PIXI === 'undefined' || !PIXI.live2d || !PIXI.live2d.Live2DModel) return null;
@@ -1232,6 +1232,7 @@
         console.error('Failed loading Live2D model:', url, err);
         l2dState.lastError = err.message || String(err);
         l2dState.loadingUrl = '';
+        showBubble(`Live2D 模型加载失败：${l2dState.lastError}`, 4500);
       }
     }
 
