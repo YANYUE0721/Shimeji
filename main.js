@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, screen, dialog, shell, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, screen, dialog, shell, nativeImage, net } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -25,6 +25,17 @@ let petWindowShown = false;
 let lastActivityCategory = '';
 let lastActivityReactAt = 0;
 let lastGameAnnouncedAt = 0;
+
+// Live Weather & Proactive Care Runtime State
+let currentWeather = null;
+let weatherLastError = '';
+let weatherRefreshTimer = null;
+let weatherStartupTimer = null;
+let weatherFetchInFlight = null;
+let lastWeatherAlertAt = 0;
+let lastWeatherAlertKey = '';
+let lastWeatherAlertKeyAt = {};
+const cityGeoCache = new Map();
 
 // Portable data directory: prefer folder right next to portable .exe
 function resolveDataDir() {
@@ -114,6 +125,9 @@ const DEFAULT_CONFIG = {
     activitySense: true, // 零风险智能场景感知（仅读取前台窗口标题与进程名，绝不触碰游戏内存/画面）
     voiceEnabled: true, // Gamini 中文语音播报
     broadcastOnPet: true, // 回复时在立绘头顶播报
+    weatherEnabled: true, // 权限开关：允许查看实时天气（问答 + 状态）
+    weatherProactive: true, // 天冷、天热、落雨、大风、大温差时主动提醒关怀
+    weatherCity: '', // 手动指定所在城市（留空自动定位）
     chatSizeMode: 'normal', // 'mini' | 'normal' | 'expanded'
     x: null,
     y: null,
@@ -311,6 +325,8 @@ function broadcastState() {
       autoGameDetected,
       detectedGameName,
       effectiveGameMode: isEffectiveGameMode(),
+      weather: stateConfig.pet?.weatherEnabled !== false ? currentWeather : null,
+      weatherError: stateConfig.pet?.weatherEnabled !== false ? weatherLastError : '',
     },
   };
   if (petWindow && !petWindow.isDestroyed()) {
@@ -769,6 +785,37 @@ function updateTrayMenu() {
       },
     },
     {
+      label: currentWeather && stateConfig.pet.weatherEnabled !== false
+        ? `🌤 实时天气：${currentWeather.city} ${currentWeather.condition} ${currentWeather.temp}°C（点击播报）`
+        : '🌤 查看并播报实时天气',
+      click: () => {
+        if (stateConfig.pet.weatherEnabled === false) {
+          stateConfig.pet.weatherEnabled = true;
+          writeJson(FILES.config, stateConfig);
+          broadcastState();
+          startWeatherWatcher(false);
+        }
+        refreshLocalWeather({ announce: true, force: true }).catch(() => {});
+      },
+    },
+    {
+      label: '🌤 天气权限与主动关怀（冷/热/落雨提醒）',
+      type: 'checkbox',
+      checked: stateConfig.pet.weatherEnabled !== false,
+      click: (item) => {
+        stateConfig.pet.weatherEnabled = item.checked;
+        writeJson(FILES.config, stateConfig);
+        if (item.checked) {
+          startWeatherWatcher(true);
+        } else {
+          stopWeatherWatcher();
+          currentWeather = null;
+          weatherLastError = '';
+        }
+        broadcastState();
+      },
+    },
+    {
       label: '👀 智能场景感知（安全看你在干嘛）',
       type: 'checkbox',
       checked: stateConfig.pet.activitySense !== false,
@@ -848,6 +895,443 @@ function createTray() {
 
 function applyPetSize() {
   // Visual scaling is rendered directly inside the fixed full-workarea canvas -> zero OS resize glitches
+}
+
+// ---------- Live Weather Permission Service & Proactive Care Engine (Zero API Key) ----------
+
+async function fetchJsonSmart(url, timeoutMs = 6500, preferDirect = true) {
+  const tryNodeFetch = async () => {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'GaminiDesktopPet/1.0' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  };
+
+  const tryElectronFetch = async () => {
+    if (!net || typeof net.fetch !== 'function') throw new Error('net.fetch unavailable');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await net.fetch(url, {
+        headers: { 'User-Agent': 'GaminiDesktopPet/1.0' },
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const first = preferDirect ? tryNodeFetch : tryElectronFetch;
+  const second = preferDirect ? tryElectronFetch : tryNodeFetch;
+  try {
+    return await first();
+  } catch (err1) {
+    try {
+      return await second();
+    } catch {
+      throw err1;
+    }
+  }
+}
+
+function cleanCityDisplayName(name) {
+  const s = String(name || '').trim().replace(/區$/, '区').replace(/縣$/, '县');
+  if (!s) return '本地';
+  if (/^[\u4e00-\u9fa5]{2,}市$/.test(s)) return s.slice(0, -1);
+  return s;
+}
+
+function decodeWmoWeather(code) {
+  const c = Number(code);
+  if (c === 0) return { label: '晴', category: 'clear', isRain: false, isSnow: false, isStorm: false };
+  if (c === 1) return { label: '大部晴朗', category: 'clear', isRain: false, isSnow: false, isStorm: false };
+  if (c === 2) return { label: '多云', category: 'cloudy', isRain: false, isSnow: false, isStorm: false };
+  if (c === 3) return { label: '阴', category: 'cloudy', isRain: false, isSnow: false, isStorm: false };
+  if (c === 45 || c === 48) return { label: '有雾', category: 'fog', isRain: false, isSnow: false, isStorm: false };
+  if (c === 51) return { label: '毛毛雨', category: 'rain', isRain: true, isSnow: false, isStorm: false };
+  if (c === 53 || c === 55) return { label: '细雨', category: 'rain', isRain: true, isSnow: false, isStorm: false };
+  if (c === 56 || c === 57) return { label: '冻毛毛雨', category: 'rain', isRain: true, isSnow: false, isStorm: false };
+  if (c === 61) return { label: '小雨', category: 'rain', isRain: true, isSnow: false, isStorm: false };
+  if (c === 63) return { label: '中雨', category: 'rain', isRain: true, isSnow: false, isStorm: false };
+  if (c === 65) return { label: '大雨', category: 'rain', isRain: true, isSnow: false, isStorm: false };
+  if (c === 66 || c === 67) return { label: '冻雨', category: 'rain', isRain: true, isSnow: false, isStorm: false };
+  if (c === 71) return { label: '小雪', category: 'snow', isRain: false, isSnow: true, isStorm: false };
+  if (c === 73) return { label: '中雪', category: 'snow', isRain: false, isSnow: true, isStorm: false };
+  if (c === 75) return { label: '大雪', category: 'snow', isRain: false, isSnow: true, isStorm: false };
+  if (c === 77 || c === 85 || c === 86) return { label: '阵雪', category: 'snow', isRain: false, isSnow: true, isStorm: false };
+  if (c === 80) return { label: '阵雨', category: 'rain', isRain: true, isSnow: false, isStorm: false };
+  if (c === 81) return { label: '中阵雨', category: 'rain', isRain: true, isSnow: false, isStorm: false };
+  if (c === 82) return { label: '强阵雨', category: 'rain', isRain: true, isSnow: false, isStorm: false };
+  if (c === 95) return { label: '雷阵雨', category: 'storm', isRain: true, isSnow: false, isStorm: true };
+  if (c === 96 || c === 99) return { label: '雷暴冰雹', category: 'storm', isRain: true, isSnow: false, isStorm: true };
+  return { label: '多云', category: 'cloudy', isRain: false, isSnow: false, isStorm: false };
+}
+
+async function detectLocationByIp() {
+  // Prefer domestic direct lookup first so VPN/system proxy won't skew user's real city
+  try {
+    const j = await fetchJsonSmart('http://ip-api.com/json/?lang=zh-CN', 5500, true);
+    if (j && j.status === 'success' && typeof j.lat === 'number' && typeof j.lon === 'number') {
+      return {
+        city: cleanCityDisplayName(j.city || j.regionName || '本地'),
+        lat: j.lat,
+        lon: j.lon,
+      };
+    }
+  } catch {}
+
+  const j2 = await fetchJsonSmart('https://ipwho.is/?lang=zh-CN', 6000, true);
+  if (j2 && j2.success && typeof j2.latitude === 'number' && typeof j2.longitude === 'number') {
+    return {
+      city: cleanCityDisplayName(j2.city || j2.region || '本地'),
+      lat: j2.latitude,
+      lon: j2.longitude,
+    };
+  }
+  throw new Error('自动定位失败，请在设置中手动填写所在城市');
+}
+
+async function geocodeCity(cityQuery, timeoutMs = 5500) {
+  const cleaned = cleanCityDisplayName(cityQuery);
+  if (!cleaned) throw new Error('城市名称不能为空');
+  if (cityGeoCache.has(cleaned)) return cityGeoCache.get(cleaned);
+
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleaned)}&count=5&language=zh&format=json`;
+  const data = await fetchJsonSmart(url, timeoutMs, true);
+  const results = Array.isArray(data?.results) ? data.results : [];
+  if (!results.length) {
+    throw new Error(`未找到城市「${cleaned}」`);
+  }
+  const hasCjk = /[\u4e00-\u9fa5]/.test(cleaned);
+  const picked = (hasCjk && results.find((r) => r.country_code === 'CN')) || results[0];
+  const loc = {
+    city: cleanCityDisplayName(picked.name || cleaned),
+    lat: picked.latitude,
+    lon: picked.longitude,
+  };
+  cityGeoCache.set(cleaned, loc);
+  return loc;
+}
+
+async function fetchWeatherByCoords(lat, lon, city, timeoutMs = 6500) {
+  const url =
+    `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}` +
+    '&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day' +
+    '&hourly=precipitation_probability,weather_code,temperature_2m' +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+    '&timezone=auto&forecast_days=3';
+  const data = await fetchJsonSmart(url, timeoutMs, true);
+  const cur = data?.current;
+  const daily = data?.daily;
+  const hourly = data?.hourly;
+  if (!cur || typeof cur.temperature_2m !== 'number') {
+    throw new Error('天气数据格式异常');
+  }
+
+  const decoded = decodeWmoWeather(cur.weather_code);
+  const tomorrowDecoded = decodeWmoWeather(daily?.weather_code?.[1] ?? cur.weather_code);
+
+  // Check next 3 hours for upcoming rain/storm
+  let rainSoon = false;
+  let rainSoonProb = 0;
+  let rainSoonLabel = '';
+  if (Array.isArray(hourly?.time) && cur.time) {
+    const curPrefix = String(cur.time).slice(0, 13); // YYYY-MM-DDTHH
+    let idx = hourly.time.findIndex((t) => String(t).slice(0, 13) >= curPrefix);
+    if (idx < 0) idx = 0;
+    for (let i = idx + 1; i <= Math.min(hourly.time.length - 1, idx + 3); i++) {
+      const p = Number(hourly.precipitation_probability?.[i] || 0);
+      const hDec = decodeWmoWeather(hourly.weather_code?.[i]);
+      if (p > rainSoonProb) rainSoonProb = p;
+      if (p >= 60 || ((hDec.isRain || hDec.isStorm) && p >= 45)) {
+        rainSoon = true;
+        if (!rainSoonLabel && (hDec.isRain || hDec.isStorm)) rainSoonLabel = hDec.label;
+      }
+    }
+  }
+
+  return {
+    city: cleanCityDisplayName(city),
+    lat,
+    lon,
+    temp: Math.round(cur.temperature_2m),
+    feelsLike: Math.round(cur.apparent_temperature ?? cur.temperature_2m),
+    humidity: Math.round(cur.relative_humidity_2m ?? 0),
+    windKmh: Math.round(cur.wind_speed_10m ?? 0),
+    isDay: Boolean(cur.is_day),
+    weatherCode: Number(cur.weather_code),
+    condition: decoded.label,
+    category: decoded.category,
+    isRain: decoded.isRain,
+    isSnow: decoded.isSnow,
+    isStorm: decoded.isStorm,
+    tempMax: Math.round(daily?.temperature_2m_max?.[0] ?? cur.temperature_2m),
+    tempMin: Math.round(daily?.temperature_2m_min?.[0] ?? cur.temperature_2m),
+    rainProbToday: Math.round(daily?.precipitation_probability_max?.[0] ?? 0),
+    rainSoon,
+    rainSoonProb: Math.round(rainSoonProb),
+    rainSoonLabel,
+    tomorrow: {
+      condition: tomorrowDecoded.label,
+      tempMax: Math.round(daily?.temperature_2m_max?.[1] ?? cur.temperature_2m),
+      tempMin: Math.round(daily?.temperature_2m_min?.[1] ?? cur.temperature_2m),
+      rainProb: Math.round(daily?.precipitation_probability_max?.[1] ?? 0),
+    },
+    updatedAt: Date.now(),
+  };
+}
+
+function buildFriendlyWeatherReport(w) {
+  let care = '今天温度挺舒服的，记得保持好心情哦～';
+  if (w.isStorm) care = '外面打雷下雨呢，注意关好门窗、尽量待在室内安全又暖和～';
+  else if (w.isRain) care = '外面正在落雨，出门别忘带伞，小心别淋湿着凉啦～';
+  else if (w.isSnow) care = '外面在下雪啦，出门记得穿暖和、小心路滑哦～';
+  else if (w.rainSoon) care = `等会儿大概率会落雨（降雨概率 ${w.rainSoonProb}%），出门记得提前带伞呀～`;
+  else if (w.temp <= 3 || w.feelsLike <= 1) care = '外面好冷呀，一定多穿点保暖，喝杯热水暖暖身子～';
+  else if (w.temp <= 11 || w.feelsLike <= 9) care = '天有点冷哦，记得添件外套别着凉啦～';
+  else if (w.temp >= 33 || w.feelsLike >= 35) care = '外面非常热，记得多喝水开空调、做好防晒别中暑呀～';
+  else if (w.temp >= 29 || w.feelsLike >= 31) care = '今天天比较热，注意补水和防晒哦～';
+  else if (w.windKmh >= 32) care = '外面风比较大，出门穿件防风外套更安心～';
+  else if (w.tempMax - w.tempMin >= 11) care = `今天早晚温差挺大（${w.tempMin}~${w.tempMax}°C），记得备件外套方便穿脱哦～`;
+
+  return `${w.city}现在 ${w.condition} ${w.temp}°C（体感 ${w.feelsLike}°C，今日 ${w.tempMin}~${w.tempMax}°C）。${care}`;
+}
+
+function sendPetWeatherNotice(text, action = 'greet_wave') {
+  if (!petWindow || petWindow.isDestroyed()) return;
+  petWindow.webContents.send('pet:status', {
+    semanticAction: action,
+    bubble: text,
+    speak: stateConfig.pet?.voiceEnabled !== false ? cleanSpeechText(text) : undefined,
+  });
+}
+
+function evaluateWeatherProactiveCare(prevW, w) {
+  if (!w) return;
+  if (stateConfig.pet?.weatherEnabled === false || stateConfig.pet?.weatherProactive === false) return;
+  if (isEffectiveGameMode() || activeStreamController) return;
+  if (!petWindow || petWindow.isDestroyed() || !petWindowShown) return;
+
+  const now = Date.now();
+  const hour = new Date().getHours();
+  const startedRaining = Boolean(prevW && !prevW.isRain && w.isRain);
+  const startedStorm = Boolean(prevW && !prevW.isStorm && w.isStorm);
+  const suddenDrop = Boolean(prevW && prevW.temp - w.temp >= 5);
+  const urgentChange = startedRaining || startedStorm || suddenDrop;
+
+  // Respect global anti-spam cooldown (2 hours normally, 25 mins for sudden weather changes)
+  const minGlobalGap = urgentChange ? 25 * 60 * 1000 : 120 * 60 * 1000;
+  if (lastWeatherAlertAt > 0 && now - lastWeatherAlertAt < minGlobalGap) return;
+
+  let candidate = null;
+
+  if (w.isStorm) {
+    candidate = {
+      key: 'storm',
+      action: 'comfort_hug',
+      text: `外面打雷下雨啦（${w.city} ${w.temp}°C，${w.condition}）！注意关好门窗，待在室内暖暖的别淋湿啦～`,
+    };
+  } else if (w.isRain) {
+    candidate = {
+      key: startedRaining ? 'rain_start' : 'rain',
+      action: 'greet_wave',
+      text: startedRaining
+        ? `咦，外面开始落雨了呀（${w.city} ${w.temp}°C，${w.condition}）！出门记得带伞，窗户和晾在外面的衣服也注意一下哦～`
+        : `外面正在下${w.condition}呢（${w.city} ${w.temp}°C），如果待会出门记得随身带伞，别淋湿着凉啦～`,
+    };
+  } else if (w.isSnow) {
+    candidate = {
+      key: 'snow',
+      action: 'celebrate',
+      text: `哇，外面下${w.condition}啦（${w.city} ${w.temp}°C）！出门一定要穿厚实点、注意脚下防滑哦～`,
+    };
+  } else if (w.rainSoon) {
+    candidate = {
+      key: 'rain_soon',
+      action: 'greet_wave',
+      text: `我看天气说等会儿大概率要落雨啦（降雨概率 ${w.rainSoonProb}%），待会出门的话记得提前带上伞哦～`,
+    };
+  } else if (suddenDrop) {
+    candidate = {
+      key: 'temp_drop',
+      action: 'comfort_hug',
+      text: `呀，刚降温了不少（现在 ${w.temp}°C，体感 ${w.feelsLike}°C）！天突然转凉了，快添件衣服别感冒啦～`,
+    };
+  } else if (w.temp <= 3 || w.feelsLike <= 1) {
+    candidate = {
+      key: 'freezing',
+      action: 'comfort_hug',
+      text: `天好冷呀（${w.city} 现在 ${w.temp}°C，体感 ${w.feelsLike}°C）！记得穿暖和点，手脚别冻着，喝杯热水暖暖胃吧～`,
+    };
+  } else if (w.temp <= 11 || w.feelsLike <= 9) {
+    candidate = {
+      key: 'cold',
+      action: 'comfort_hug',
+      text: `天冷了哦（${w.city} ${w.temp}°C，体感 ${w.feelsLike}°C），记得多穿件外套，小心别着凉啦～`,
+    };
+  } else if (w.temp >= 34 || w.feelsLike >= 36) {
+    candidate = {
+      key: 'very_hot',
+      action: 'comfort_hug',
+      text: `外面热得像蒸笼啦（${w.city} ${w.temp}°C，体感 ${w.feelsLike}°C）！记得多喝水开空调，出门一定要防晒别中暑呀～`,
+    };
+  } else if (w.temp >= 29 || w.feelsLike >= 31) {
+    candidate = {
+      key: 'hot',
+      action: 'greet_wave',
+      text: `天热了哦（${w.city} ${w.temp}°C，体感 ${w.feelsLike}°C），记得多补充水分，出门做好防晒呀～`,
+    };
+  } else if (w.windKmh >= 32) {
+    candidate = {
+      key: 'windy',
+      action: 'greet_wave',
+      text: `外面风好大呀（阵风 ${w.windKmh} km/h），出门记得穿件防风外套，注意安全哦～`,
+    };
+  } else if (w.tempMax - w.tempMin >= 11 && ((hour >= 6 && hour <= 11) || (hour >= 17 && hour <= 22))) {
+    candidate = {
+      key: 'big_swing',
+      action: 'greet_wave',
+      text: `今天早晚温差挺大的（最高 ${w.tempMax}°C / 最低 ${w.tempMin}°C），出门记得备件薄外套方便穿脱哦～`,
+    };
+  } else if (w.category === 'clear' && w.temp >= 18 && w.temp <= 26 && hour >= 9 && hour <= 17) {
+    candidate = {
+      key: 'nice',
+      action: 'celebrate',
+      text: `今天${w.city}天气真舒服（${w.condition} ${w.temp}°C），忙完手头的事记得起来伸个懒腰、透透气呀～`,
+    };
+  }
+
+  if (!candidate) return;
+
+  // Don't repeat the same reminder category within 4.5 hours (or 10 hours for 'nice')
+  const sameKeyCooldown = candidate.key === 'nice' ? 10 * 60 * 60 * 1000 : 4.5 * 60 * 60 * 1000;
+  const lastSameAt = lastWeatherAlertKeyAt[candidate.key] || 0;
+  if (!urgentChange && lastSameAt > 0 && now - lastSameAt < sameKeyCooldown) return;
+  if (!urgentChange && candidate.key === lastWeatherAlertKey && now - lastWeatherAlertAt < sameKeyCooldown) return;
+
+  lastWeatherAlertAt = now;
+  lastWeatherAlertKey = candidate.key;
+  lastWeatherAlertKeyAt[candidate.key] = now;
+  sendPetWeatherNotice(candidate.text, candidate.action);
+}
+
+async function refreshLocalWeather({ announce = false, checkProactive = false, force = false } = {}) {
+  if (stateConfig.pet?.weatherEnabled === false) {
+    currentWeather = null;
+    weatherLastError = '';
+    broadcastState();
+    return { ok: false, disabled: true };
+  }
+
+  if (weatherFetchInFlight && !force) {
+    return await weatherFetchInFlight;
+  }
+
+  const run = (async () => {
+    const prevWeather = currentWeather;
+    try {
+      const manualCity = (stateConfig.pet?.weatherCity || '').trim();
+      const loc = manualCity ? await geocodeCity(manualCity) : await detectLocationByIp();
+      const weather = await fetchWeatherByCoords(loc.lat, loc.lon, loc.city);
+      currentWeather = weather;
+      weatherLastError = '';
+      broadcastState();
+
+      if (announce) {
+        sendPetWeatherNotice(buildFriendlyWeatherReport(weather), weather.isRain ? 'comfort_hug' : 'greet_wave');
+      } else if (checkProactive) {
+        evaluateWeatherProactiveCare(prevWeather, weather);
+      }
+      return { ok: true, weather };
+    } catch (err) {
+      weatherLastError = err.message || '获取天气失败';
+      broadcastState();
+      if (announce) {
+        sendPetWeatherNotice(`暂时没查到天气呢（${weatherLastError}），稍后再试试或在设置里填一下城市吧～`, 'greet_wave');
+      }
+      return { ok: false, error: weatherLastError };
+    } finally {
+      if (weatherFetchInFlight === run) {
+        weatherFetchInFlight = null;
+      }
+    }
+  })();
+
+  weatherFetchInFlight = run;
+  return await run;
+}
+
+function stopWeatherWatcher() {
+  if (weatherStartupTimer) {
+    clearTimeout(weatherStartupTimer);
+    weatherStartupTimer = null;
+  }
+  if (weatherRefreshTimer) {
+    clearInterval(weatherRefreshTimer);
+    weatherRefreshTimer = null;
+  }
+}
+
+function startWeatherWatcher(initialProactive = true) {
+  stopWeatherWatcher();
+  if (stateConfig.pet?.weatherEnabled === false) return;
+
+  // Initial fetch shortly after launch (gives startup greeting time to show first)
+  weatherStartupTimer = setTimeout(() => {
+    refreshLocalWeather({ checkProactive: initialProactive }).catch(() => {});
+  }, 9500);
+
+  // Periodic silent refresh & proactive care check every 30 minutes (0 DeepSeek tokens!)
+  weatherRefreshTimer = setInterval(() => {
+    refreshLocalWeather({ checkProactive: true }).catch(() => {});
+  }, 30 * 60 * 1000);
+}
+
+function extractQueriedCityFromText(text) {
+  if (!text || typeof text !== 'string') return '';
+  if (!/(天气|下雨|落雨|下雪|气温|温度|冷不冷|热不热|带伞|预报|风大|几度|晴天|阴天|台风|降温|升温)/.test(text)) {
+    return '';
+  }
+  const stopWords = new Set([
+    '今天', '明天', '后天', '昨天', '现在', '目前', '当前', '最近', '这里', '这边', '外面', '外头', '室外',
+    '本地', '当地', '咱们', '我们', '你们', '他们', '请问', '帮我', '一下', '看看', '查查', '查下', '问下',
+    '怎么', '什么', '哪里', '哪儿', '这儿', '那儿', '今天天气', '明天天气', '天气', '一会', '等会', '待会',
+    '早上', '上午', '中午', '下午', '晚上', '夜间', '早晚', '今天会', '明天会', '会不会',
+  ]);
+  const match = text.match(
+    /(?:^|[，,。！？!\s]|查询|查一下|查下|看看|看下|问一下|问下|想知道)([\u4e00-\u9fa5]{2,5}?)(?:市|区|县)?(?:今天|明天|后天|现在|目前|最近|这几天|晚上|早上|上午|下午)?(?:的)?(?:天气|会下雨|下雨|落雨|下雪|气温|温度|冷不冷|热不热|预报|几度|多少度)/
+  );
+  if (!match || !match[1]) return '';
+  let candidate = match[1].replace(/^(?:在|去|到|查|看|问)/, '');
+  if (candidate.length < 2 || stopWords.has(candidate)) return '';
+  return candidate;
+}
+
+function formatSingleWeatherLine(w) {
+  const rainPart = w.isRain
+    ? `当前正在下${w.condition}`
+    : w.rainSoon
+      ? `未来3小时降雨概率 ${w.rainSoonProb}%`
+      : `今日降雨概率 ${w.rainProbToday}%`;
+  return `${w.city}：${w.condition} ${w.temp}°C（体感 ${w.feelsLike}°C，湿度 ${w.humidity}%，风速 ${w.windKmh}km/h，今日 ${w.tempMin}~${w.tempMax}°C，${rainPart}；明日 ${w.tomorrow.condition} ${w.tomorrow.tempMin}~${w.tomorrow.tempMax}°C）`;
+}
+
+function buildLiveEnvironmentNote(localW, queriedW = null) {
+  const now = new Date();
+  const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+  const pad = (n) => String(n).padStart(2, '0');
+  const timeStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())} ${weekdays[now.getDay()]}`;
+
+  const parts = [`当前本地时间 ${timeStr}`];
+  if (localW) parts.push(`用户所在地实时天气 ${formatSingleWeatherLine(localW)}`);
+  if (queriedW && (!localW || queriedW.city !== localW.city)) {
+    parts.push(`用户问到的城市实时天气 ${formatSingleWeatherLine(queriedW)}`);
+  }
+  return `\n\n[实时环境感知（已获用户授权，请自然结合这些真实数据回复，可贴心提醒冷暖/带伞，勿复述此括号标签）：${parts.join('；')}]`;
 }
 
 // ---------- DeepSeek API & Three-Layer Memory Engine ----------
@@ -1020,14 +1504,26 @@ ipcMain.handle('state:get', () => ({
     autoGameDetected,
     detectedGameName,
     effectiveGameMode: isEffectiveGameMode(),
+    weather: stateConfig.pet?.weatherEnabled !== false ? currentWeather : null,
+    weatherError: stateConfig.pet?.weatherEnabled !== false ? weatherLastError : '',
   },
 }));
+
+ipcMain.handle('weather:refresh', async (_, opts = {}) => {
+  return await refreshLocalWeather({
+    announce: Boolean(opts?.announce),
+    checkProactive: Boolean(opts?.checkProactive),
+    force: true,
+  });
+});
 
 ipcMain.handle('config:save', (_, partial) => {
   const prevForm = stateConfig.pet.form;
   const prevScale = stateConfig.pet.scale;
   const prevTop = stateConfig.pet.alwaysOnTop;
   const prevSizeMode = getChatSizeMode();
+  const prevWeatherEnabled = stateConfig.pet.weatherEnabled !== false;
+  const prevWeatherCity = (stateConfig.pet.weatherCity || '').trim();
 
   stateConfig = deepMergeConfig({ ...stateConfig, ...partial });
   const nextSizeMode = getChatSizeMode();
@@ -1048,6 +1544,21 @@ ipcMain.handle('config:save', (_, partial) => {
   }
   if (prevSizeMode !== nextSizeMode && chatWindow && !chatWindow.isDestroyed()) {
     applyChatWindowSize(nextSizeMode);
+  }
+
+  const nextWeatherEnabled = stateConfig.pet.weatherEnabled !== false;
+  const nextWeatherCity = (stateConfig.pet.weatherCity || '').trim();
+  if (prevWeatherEnabled !== nextWeatherEnabled) {
+    if (nextWeatherEnabled) {
+      startWeatherWatcher(false);
+      refreshLocalWeather({ checkProactive: false, force: true }).catch(() => {});
+    } else {
+      stopWeatherWatcher();
+      currentWeather = null;
+      weatherLastError = '';
+    }
+  } else if (nextWeatherEnabled && prevWeatherCity !== nextWeatherCity) {
+    refreshLocalWeather({ checkProactive: false, force: true }).catch(() => {});
   }
 
   broadcastState();
@@ -1284,6 +1795,37 @@ ipcMain.on('pet:context-menu', () => {
       },
     },
     {
+      label: currentWeather && stateConfig.pet.weatherEnabled !== false
+        ? `🌤 实时天气：${currentWeather.city} ${currentWeather.condition} ${currentWeather.temp}°C（点击播报）`
+        : '🌤 查看并播报实时天气',
+      click: () => {
+        if (stateConfig.pet.weatherEnabled === false) {
+          stateConfig.pet.weatherEnabled = true;
+          writeJson(FILES.config, stateConfig);
+          broadcastState();
+          startWeatherWatcher(false);
+        }
+        refreshLocalWeather({ announce: true, force: true }).catch(() => {});
+      },
+    },
+    {
+      label: '🌤 天气权限与主动关怀（冷/热/落雨提醒）',
+      type: 'checkbox',
+      checked: stateConfig.pet.weatherEnabled !== false,
+      click: (item) => {
+        stateConfig.pet.weatherEnabled = item.checked;
+        writeJson(FILES.config, stateConfig);
+        if (item.checked) {
+          startWeatherWatcher(true);
+        } else {
+          stopWeatherWatcher();
+          currentWeather = null;
+          weatherLastError = '';
+        }
+        broadcastState();
+      },
+    },
+    {
       label: '👀 智能场景感知（安全看你在干嘛）',
       type: 'checkbox',
       checked: stateConfig.pet.activitySense !== false,
@@ -1395,6 +1937,11 @@ function detectSemanticAction(text) {
     return 'celebrate';
   }
 
+  // Weather / temperature care
+  if (/(天气|下雨|落雨|下雪|好冷|好热|降温|升温|带伞)/.test(t)) {
+    return 'greet_wave';
+  }
+
   return null;
 }
 
@@ -1417,17 +1964,6 @@ ipcMain.handle('chat:send', async (event, { messagesSnapshot }) => {
   const model = stateConfig.model || 'deepseek-chat';
   const isReasoner = model.includes('reasoner');
 
-  const body = {
-    model,
-    messages,
-    stream: true,
-    max_tokens: Number(modeCfg.maxTokens) || 2048,
-  };
-  if (!isReasoner) {
-    body.temperature = Number(modeCfg.temperature);
-    body.top_p = Number(modeCfg.topP);
-  }
-
   const lastUserMsg = [...(messagesSnapshot || [])].reverse().find((m) => m.role === 'user');
   const userTriggeredAction = detectSemanticAction(lastUserMsg?.content || '');
   const broadcastEnabled = stateConfig.pet?.broadcastOnPet !== false;
@@ -1438,6 +1974,50 @@ ipcMain.handle('chat:send', async (event, { messagesSnapshot }) => {
       semanticAction: userTriggeredAction || undefined,
       broadcast: broadcastEnabled ? { phase: 'thinking', text: '正在思考中…' } : undefined,
     });
+  }
+
+  // Inject real-time time & weather ONLY into the transient last user message (100% DeepSeek prefix cache safe!)
+  if (stateConfig.pet?.weatherEnabled !== false) {
+    try {
+      const stale = !currentWeather || Date.now() - currentWeather.updatedAt > 30 * 60 * 1000;
+      if (stale) {
+        await Promise.race([
+          refreshLocalWeather({ checkProactive: false }),
+          new Promise((resolve) => setTimeout(resolve, 3200)),
+        ]);
+      }
+
+      let queriedWeather = null;
+      const queriedCity = extractQueriedCityFromText(lastUserMsg?.content || '');
+      if (queriedCity && (!currentWeather || cleanCityDisplayName(queriedCity) !== currentWeather.city)) {
+        queriedWeather = await Promise.race([
+          (async () => {
+            const loc = await geocodeCity(queriedCity, 2800);
+            return await fetchWeatherByCoords(loc.lat, loc.lon, loc.city, 2800);
+          })().catch(() => null),
+          new Promise((resolve) => setTimeout(() => resolve(null), 3200)),
+        ]);
+      }
+
+      const envNote = buildLiveEnvironmentNote(currentWeather, queriedWeather);
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === 'user') {
+          messages[i] = { ...messages[i], content: messages[i].content + envNote };
+          break;
+        }
+      }
+    } catch {}
+  }
+
+  const body = {
+    model,
+    messages,
+    stream: true,
+    max_tokens: Number(modeCfg.maxTokens) || 2048,
+  };
+  if (!isReasoner) {
+    body.temperature = Number(modeCfg.temperature);
+    body.top_p = Number(modeCfg.topP);
   }
 
   let fullContent = '';
@@ -1562,10 +2142,12 @@ app.whenReady().then(() => {
   createChatWindow();
   createTray();
   startGameWatcher();
+  startWeatherWatcher(true);
 });
 
 app.on('before-quit', () => {
   stopGameWatcher();
+  stopWeatherWatcher();
 });
 
 app.on('window-all-closed', () => {

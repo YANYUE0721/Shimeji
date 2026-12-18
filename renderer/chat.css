@@ -314,8 +314,9 @@ body.theme-dark .ico-moon { display: none; }
 .status-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .mini-pill {
@@ -327,6 +328,8 @@ body.theme-dark .ico-moon { display: none; }
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.15s ease, color 0.15s ease;
 }
 
@@ -335,10 +338,16 @@ body.theme-dark .ico-moon { display: none; }
   color: var(--text);
 }
 
+.weather-pill {
+  color: var(--accent);
+}
+
 .status-meta {
   font-size: 11px;
   color: var(--text-muted);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .compress-mini-btn {

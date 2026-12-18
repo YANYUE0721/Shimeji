@@ -125,6 +125,7 @@ const btnExpand = document.getElementById('btnExpand');
 const btnHide = document.getElementById('btnHide');
 const btnToggleForm = document.getElementById('btnToggleForm');
 const btnQuickModel = document.getElementById('btnQuickModel');
+const btnWeatherChip = document.getElementById('btnWeatherChip');
 const statusMemoryHint = document.getElementById('statusMemoryHint');
 const btnQuickCompress = document.getElementById('btnQuickCompress');
 const messagesList = document.getElementById('messagesList');
@@ -229,6 +230,15 @@ function renderHeaderAndTheme() {
   btnExpand.classList.toggle('is-expanded', sizeMode === 'expanded');
   btnExpand.title = sizeMode === 'expanded' ? '还原窗口大小' : '放大窗口';
   btnQuickModel.textContent = cfg.model || 'deepseek-chat';
+
+  const w = state.runtime?.weather;
+  if (cfg.pet?.weatherEnabled !== false && w) {
+    btnWeatherChip.style.display = 'inline-flex';
+    btnWeatherChip.textContent = `${w.condition} ${w.temp}°C`;
+    btnWeatherChip.title = `${w.city} · ${w.condition} ${w.temp}°C（体感 ${w.feelsLike}°C · 今日 ${w.tempMin}~${w.tempMax}°C · 降雨概率 ${w.rainProbToday}%）\n点击刷新并播报`;
+  } else {
+    btnWeatherChip.style.display = 'none';
+  }
 
   const enabledFactsCount = (state.memory.facts || []).filter((f) => f.enabled !== false).length;
   const turns = cfg.memorySettings?.recentWindowTurns || 8;
@@ -599,6 +609,26 @@ function renderSettingsView() {
   document.getElementById('btnThemeLight').classList.toggle('primary', !isDark);
   document.getElementById('btnThemeDark').classList.toggle('primary', isDark);
 
+  const weatherOn = cfg.pet?.weatherEnabled !== false;
+  document.getElementById('cfgWeatherEnabled').checked = weatherOn;
+  document.getElementById('cfgWeatherProactive').checked = cfg.pet?.weatherProactive !== false;
+  const cityInputEl = document.getElementById('cfgWeatherCity');
+  if (document.activeElement !== cityInputEl) {
+    cityInputEl.value = cfg.pet?.weatherCity || '';
+  }
+  const weatherStatusEl = document.getElementById('weatherStatusText');
+  const w = state.runtime?.weather;
+  if (!weatherOn) {
+    weatherStatusEl.textContent = '已关闭天气权限，Gamini 不会获取你的位置或实时天气。';
+  } else if (w) {
+    const rainNote = w.isRain ? '正在降雨' : w.rainSoon ? `未来3小时降雨概率 ${w.rainSoonProb}%` : `今日降雨概率 ${w.rainProbToday}%`;
+    weatherStatusEl.textContent = `当前：${w.city} · ${w.condition} ${w.temp}°C（体感 ${w.feelsLike}°C · 今日 ${w.tempMin}~${w.tempMax}°C · ${rainNote}）`;
+  } else if (state.runtime?.weatherError) {
+    weatherStatusEl.textContent = `暂未获取到天气（${state.runtime.weatherError}），可手动填写城市后点击保存。`;
+  } else {
+    weatherStatusEl.textContent = '正在获取实时天气…（留空城市会自动定位）';
+  }
+
   document.getElementById('cfgAutoGameDetect').checked = cfg.pet?.autoGameDetect !== false;
   document.getElementById('cfgGameMode').checked = Boolean(cfg.pet?.gameMode);
   document.getElementById('cfgBroadcastOnPet').checked = cfg.pet?.broadcastOnPet !== false;
@@ -665,6 +695,21 @@ btnQuickModel.onclick = () => {
   const nextModel = state.config.model === 'deepseek-chat' ? 'deepseek-reasoner' : 'deepseek-chat';
   window.petAPI.saveConfig({ model: nextModel });
   showToast(`已切换模型：${nextModel}`);
+};
+
+btnWeatherChip.onclick = async () => {
+  btnWeatherChip.disabled = true;
+  try {
+    const res = await window.petAPI.refreshWeather({ announce: true });
+    if (res?.ok && res.weather) {
+      const w = res.weather;
+      showToast(`${w.city} ${w.condition} ${w.temp}°C（今日 ${w.tempMin}~${w.tempMax}°C）`);
+    } else {
+      showToast(res?.error || '天气刷新失败，请检查网络');
+    }
+  } finally {
+    btnWeatherChip.disabled = false;
+  }
 };
 
 btnQuickCompress.onclick = () => triggerMemoryCompress(btnQuickCompress);
@@ -852,6 +897,50 @@ document.getElementById('cfgPetScale').oninput = (e) => {
 };
 document.getElementById('cfgPetScale').onchange = (e) => {
   window.petAPI.saveConfig({ pet: { ...state.config.pet, scale: Number(e.target.value) } });
+};
+
+document.getElementById('cfgWeatherEnabled').onchange = (e) => {
+  window.petAPI.saveConfig({ pet: { ...state.config.pet, weatherEnabled: e.target.checked } });
+  showToast(e.target.checked ? '已开启实时天气权限' : '已关闭实时天气权限');
+};
+
+document.getElementById('cfgWeatherProactive').onchange = (e) => {
+  window.petAPI.saveConfig({ pet: { ...state.config.pet, weatherProactive: e.target.checked } });
+  showToast(e.target.checked ? '已开启天冷/天热/落雨主动提醒' : '已关闭主动天气提醒');
+};
+
+document.getElementById('btnSaveWeatherCity').onclick = async () => {
+  const city = document.getElementById('cfgWeatherCity').value.trim();
+  await window.petAPI.saveConfig({
+    pet: { ...state.config.pet, weatherEnabled: true, weatherCity: city },
+  });
+  const res = await window.petAPI.refreshWeather({ announce: false });
+  if (res?.ok && res.weather) {
+    showToast(`已更新天气：${res.weather.city} ${res.weather.condition} ${res.weather.temp}°C`);
+  } else {
+    showToast(res?.error || '城市保存成功，天气刷新中');
+  }
+};
+
+document.getElementById('btnRefreshWeather').onclick = async () => {
+  if (state.config?.pet?.weatherEnabled === false) {
+    showToast('请先打开上方的实时天气权限开关');
+    return;
+  }
+  const btn = document.getElementById('btnRefreshWeather');
+  btn.disabled = true;
+  btn.textContent = '刷新中…';
+  try {
+    const res = await window.petAPI.refreshWeather({ announce: true });
+    if (res?.ok && res.weather) {
+      showToast(`${res.weather.city} · ${res.weather.condition} ${res.weather.temp}°C`);
+    } else {
+      showToast(res?.error || '获取天气失败');
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '立即刷新';
+  }
 };
 
 document.getElementById('cfgAutoGameDetect').onchange = (e) => {

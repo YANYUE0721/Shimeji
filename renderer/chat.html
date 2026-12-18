@@ -65,6 +65,7 @@
       <div class="status-strip">
         <div class="status-left">
           <button class="mini-pill" id="btnQuickModel" title="点击切换 DeepSeek 模型">deepseek-chat</button>
+          <button class="mini-pill weather-pill" id="btnWeatherChip" title="点击刷新并播报实时天气" style="display:none"></button>
           <span class="status-meta" id="statusMemoryHint">8 轮 · 0 条记忆</span>
         </div>
         <button class="compress-mini-btn" id="btnQuickCompress" title="浓缩早期对话进长期记忆，持续省 Token">
@@ -229,6 +230,29 @@
           </div>
           <div class="btn-row">
             <button class="btn primary" id="btnSaveModes">保存模式参数</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4>
+            <span>天气与环境权限</span>
+            <button class="btn" id="btnRefreshWeather">立即刷新</button>
+          </h4>
+          <p class="hint" id="weatherStatusText">开启后 Gamini 可查看实时天气，并在天冷、天热、落雨或大温差时主动关心你。</p>
+          <div class="switch-row">
+            <span>允许查看实时天气（问答 + 状态）</span>
+            <input type="checkbox" id="cfgWeatherEnabled" />
+          </div>
+          <div class="switch-row">
+            <span>天冷 / 天热 / 落雨时主动提醒</span>
+            <input type="checkbox" id="cfgWeatherProactive" />
+          </div>
+          <div class="field">
+            <label>所在城市（留空自动定位）</label>
+            <div class="inline-form">
+              <input class="text-input" id="cfgWeatherCity" placeholder="如：北京、上海、重庆，留空自动定位" />
+              <button class="btn primary" id="btnSaveWeatherCity">保存</button>
+            </div>
           </div>
         </div>
 

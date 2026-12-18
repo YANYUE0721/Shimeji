@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('petAPI', {
   pickCardImage: () => ipcRenderer.invoke('cards:pick-image'),
   exportBackup: () => ipcRenderer.invoke('backup:export'),
   openDataDir: () => ipcRenderer.invoke('backup:open-dir'),
+  refreshWeather: (opts) => ipcRenderer.invoke('weather:refresh', opts),
 
   // Chat streaming
   sendChat: (payload) => ipcRenderer.invoke('chat:send', payload),
