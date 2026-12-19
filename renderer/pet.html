@@ -300,6 +300,8 @@
       const fsSrc = `
         precision highp float;
         uniform sampler2D u_tex;
+        uniform sampler2D u_blinkTex;
+        uniform float u_blink;
         uniform vec2 u_texel;
         varying vec2 v_uv;
         void main() {
@@ -316,7 +318,14 @@
           float minA = min(c.a, min(min(n.a, s.a), min(e.a, w.a)));
           float k = 0.28 * smoothstep(0.30, 0.85, minA);
           vec3 sharpRgb = clamp(c.rgb * (1.0 + 4.0 * k) - (n.rgb + s.rgb + e.rgb + w.rgb) * k, 0.0, c.a);
-          gl_FragColor = vec4(sharpRgb, c.a);
+          vec4 outC = vec4(sharpRgb, c.a);
+          if (u_blink > 0.01) {
+            vec4 bc = texture2D(u_blinkTex, v_uv);
+            float bm = bc.a * u_blink;
+            outC.rgb = outC.rgb * (1.0 - bm) + bc.rgb * u_blink;
+            outC.a = max(outC.a, bm);
+          }
+          gl_FragColor = outC;
         }
       `;
       function compile(type, src) {
@@ -379,12 +388,22 @@
       const aPos = gl.getAttribLocation(prog, 'a_pos');
       const aUv = gl.getAttribLocation(prog, 'a_uv');
       const uTex = gl.getUniformLocation(prog, 'u_tex');
+      const uBlinkTex = gl.getUniformLocation(prog, 'u_blinkTex');
+      const uBlink = gl.getUniformLocation(prog, 'u_blink');
       const uTexel = gl.getUniformLocation(prog, 'u_texel');
 
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+      const emptyTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, emptyTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]));
 
       const texCache = new WeakMap();
       function getTexture(img) {
@@ -402,7 +421,7 @@
         return tex;
       }
 
-      return { prog, posBuf, uvBuf, idxBuf, posData, uvData, aPos, aUv, uTex, uTexel, indexCount: indices.length, getTexture };
+      return { prog, posBuf, uvBuf, idxBuf, posData, uvData, aPos, aUv, uTex, uBlinkTex, uBlink, uTexel, emptyTex, indexCount: indices.length, getTexture };
     })();
 
     function clamp01(x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
@@ -563,7 +582,7 @@
       return { dx, dy };
     }
 
-    function renderMeshToGLCanvas(img, drawW, drawH, meta, deformParams) {
+    function renderMeshToGLCanvas(img, drawW, drawH, meta, deformParams, blinkImg = null, blinkAmount = 0) {
       if (!glMesh || !img || !img.complete || img.naturalWidth === 0) return null;
       const padX = drawW * MESH_PAD;
       const padY = drawH * MESH_PAD;
@@ -613,6 +632,12 @@
       gl.bindTexture(gl.TEXTURE_2D, glMesh.getTexture(img));
       gl.uniform1i(glMesh.uTex, 0);
       gl.uniform2f(glMesh.uTexel, 1.4 / img.naturalWidth, 1.4 / img.naturalHeight);
+
+      const useBlink = blinkAmount > 0.01 && blinkImg && blinkImg.complete && blinkImg.naturalWidth > 0;
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, useBlink ? glMesh.getTexture(blinkImg) : glMesh.emptyTex);
+      gl.uniform1i(glMesh.uBlinkTex, 1);
+      gl.uniform1f(glMesh.uBlink, useBlink ? blinkAmount : 0.0);
 
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glMesh.idxBuf);
       gl.drawElements(gl.TRIANGLES, glMesh.indexCount, gl.UNSIGNED_SHORT, 0);
@@ -884,14 +909,19 @@
         legL.src = `../assets/rig/${fileKey}_legL.png`;
         const legR = new Image();
         legR.src = `../assets/rig/${fileKey}_legR.png`;
-        let armN = null, armF = null;
+        let armN = null, armF = null, blink = null;
         if (meta.hasArticulatedArms) {
           armN = new Image();
           armN.src = `../assets/rig/${fileKey}_armN.png`;
           armF = new Image();
           armF.src = `../assets/rig/${fileKey}_armF.png`;
         }
-        rigSprites[k] = { body, legL, legR, armN, armF, meta };
+        if (fileKey.startsWith('orig_') || fileKey === 'original_side') {
+          meta.hasPixelBlink = true;
+          blink = new Image();
+          blink.src = `../assets/rig/${fileKey}_blink.png`;
+        }
+        rigSprites[k] = { body, legL, legR, armN, armF, blink, meta };
       }
     }
 
@@ -2898,8 +2928,8 @@
       const showSquint = pet.state === 'pout_stomp' || (isDragging && Math.sin(performance.now() * 0.006) > 0.35);
       const showJoyArc = !showSquint && (pet.state === 'celebrate' || pet.state === 'affection_spin') && Math.sin(performance.now() * 0.008) > 0.2;
 
-      // A. Crisp 60 FPS blinking / "><" / "^ ^" locked pixel-accurately via evalLive2DDeform!
-      if ((joints.blink > 0.06 || showSquint || showJoyArc) && Array.isArray(meta.eyes)) {
+      // A. Crisp 60 FPS blinking / "><" / "^ ^" (skipped when pixel-accurate WebGL2 blink layer is active!)
+      if (!meta.hasPixelBlink && (joints.blink > 0.06 || showSquint || showJoyArc) && Array.isArray(meta.eyes)) {
         const b = (showSquint || showJoyArc) ? 1.0 : joints.blink;
         c.save();
         c.shadowBlur = 0;
@@ -3289,12 +3319,25 @@
           drawArticulatedLeg(rig.legR, drawW, drawH, rig.meta, 'R', legs.R, feetFlatNow, poseCurCtx);
         }
 
-        // 2) Render INTACT HD upper body via razor-sharp 2x-supersampled CAS WebGL 60 FPS Live2D mesh!
-        const glRes = renderMeshToGLCanvas(bodyImg, drawW, drawH, rig.meta, deformParams);
+        // 2) Render INTACT HD upper body via razor-sharp 2x-supersampled CAS WebGL 60 FPS Live2D mesh (with pixel-locked blink!)
+        const showOrigJoyClose =
+          rig.meta.hasPixelBlink &&
+          (pet.state === 'celebrate' || pet.state === 'affection_spin') &&
+          Math.sin(now * 0.008) > 0.25;
+        const origBlinkAmt = rig.meta.hasPixelBlink
+          ? (showOrigJoyClose ? 1.0 : smoothstep(0.18, 0.82, joints.blink))
+          : 0;
+        const glRes = renderMeshToGLCanvas(bodyImg, drawW, drawH, rig.meta, deformParams, rig.blink, origBlinkAmt);
         if (glRes) {
           poseCurCtx.drawImage(glCanvas, -drawW / 2 - glRes.padX, -drawH - glRes.padY, glRes.totalW, glRes.totalH);
         } else {
           poseCurCtx.drawImage(bodyImg, -drawW / 2, -drawH, drawW, drawH);
+          if (origBlinkAmt > 0.02 && rig.blink && rig.blink.complete && rig.blink.naturalWidth > 0) {
+            poseCurCtx.save();
+            poseCurCtx.globalAlpha = origBlinkAmt;
+            poseCurCtx.drawImage(rig.blink, -drawW / 2, -drawH, drawW, drawH);
+            poseCurCtx.restore();
+          }
         }
 
         // 3) Pixel-locked 60 FPS human-rate blinking
