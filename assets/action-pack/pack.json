@@ -1,6 +1,6 @@
 {
   "name": "Gamini Smart-Casual Action Pack",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "proportions": "6-head-tall anime",
   "turnaroundSequence": [
     "front_0deg",
@@ -9,49 +9,49 @@
   ],
   "actions": {
     "sit_idle": {
-      "sprite": "../orig_sit.png",
+      "sprite": "../rig/orig_sit_body.png",
       "rig": "orig_sit",
       "label": "坐姿待机",
       "angle": 0
     },
     "stand_idle": {
-      "sprite": "../orig_stand.png",
+      "sprite": "../rig/orig_stand_body.png",
       "rig": "orig_stand",
       "label": "优雅站立",
       "angle": 0
     },
     "turn_45": {
-      "sprite": "../orig_turn45.png",
+      "sprite": "../rig/orig_turn45_body.png",
       "rig": "orig_turn45",
       "label": "45° 转身过渡",
       "angle": 45
     },
     "walk_side": {
-      "sprite": "../original_side.png",
+      "sprite": "../rig/original_side_body.png",
       "rig": "original_side",
       "label": "90° 侧身行走",
       "angle": 90
     },
     "happy_wave": {
-      "sprite": "../orig_happy.png",
+      "sprite": "../rig/orig_happy_body.png",
       "rig": "orig_happy",
       "label": "开心招手",
       "angle": 0
     },
     "think_glasses": {
-      "sprite": "../orig_think.png",
+      "sprite": "../rig/orig_think_body.png",
       "rig": "orig_think",
       "label": "推眼镜思考",
       "angle": 0
     },
     "umbrella_rain": {
-      "sprite": "../orig_umbrella.png",
+      "sprite": "../rig/orig_umbrella_body.png",
       "rig": "orig_umbrella",
       "label": "下雨撑伞",
       "angle": 0
     },
     "drag_dangled": {
-      "sprite": "../orig_drag.png",
+      "sprite": "../rig/orig_drag_body.png",
       "rig": "orig_drag",
       "label": "拎起悬空",
       "angle": 0

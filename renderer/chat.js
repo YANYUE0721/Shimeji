@@ -111,6 +111,8 @@ let state = {
 
 let isStreaming = false;
 let streamingMsgIndex = -1;
+let streamingDom = null;
+let streamRafId = 0;
 let toastTimer = null;
 
 // DOM Elements
@@ -268,6 +270,8 @@ function renderMessages() {
   }
 
   messagesList.innerHTML = '';
+  streamingDom = null;
+  const frag = document.createDocumentFragment();
   msgs.forEach((msg, index) => {
     const row = document.createElement('div');
     row.className = `msg-row ${msg.role}`;
@@ -276,19 +280,29 @@ function renderMessages() {
     bubble.className = 'msg-bubble';
 
     if (msg.role === 'assistant') {
+      let details = null;
+      let reasoningEl = null;
       if (msg.reasoning) {
-        const details = document.createElement('details');
+        details = document.createElement('details');
         details.className = 'reasoning-box';
         if (isStreaming && index === streamingMsgIndex && !msg.content) {
           details.open = true;
         }
-        details.innerHTML = `<summary>深度思考过程</summary><div class="reasoning-content">${escapeHtml(msg.reasoning)}</div>`;
+        const sum = document.createElement('summary');
+        sum.textContent = '深度思考过程';
+        reasoningEl = document.createElement('div');
+        reasoningEl.className = 'reasoning-content';
+        reasoningEl.textContent = msg.reasoning;
+        details.append(sum, reasoningEl);
         bubble.appendChild(details);
       }
       const body = document.createElement('div');
       body.className = 'md-body';
       body.innerHTML = msg.content ? renderMarkdown(msg.content) : '<span style="color:var(--text-muted)">思考中…</span>';
       bubble.appendChild(body);
+      if (isStreaming && index === streamingMsgIndex) {
+        streamingDom = { bubble, details, reasoningEl, body };
+      }
     } else {
       bubble.style.whiteSpace = 'pre-wrap';
       bubble.textContent = msg.content;
@@ -364,9 +378,10 @@ function renderMessages() {
       row.appendChild(bubble);
     }
     row.appendChild(meta);
-    messagesList.appendChild(row);
+    frag.appendChild(row);
   });
 
+  messagesList.appendChild(frag);
   messagesList.scrollTop = messagesList.scrollHeight;
 }
 
@@ -453,13 +468,57 @@ async function executeAssistantReply() {
     aiMsg.content = `请求失败：${err.message || err}`;
     showToast('调用 DeepSeek 失败，请检查 API Key 或网络');
   } finally {
+    if (streamRafId) {
+      cancelAnimationFrame(streamRafId);
+      streamRafId = 0;
+    }
     isStreaming = false;
     streamingMsgIndex = -1;
+    streamingDom = null;
     btnSend.classList.remove('stop');
     btnSend.title = '发送 (Enter)';
     btnSend.setAttribute('aria-label', '发送');
     renderMessages();
     updateTokenEstimate();
+  }
+}
+
+function flushStreamingBubble() {
+  streamRafId = 0;
+  if (!isStreaming || streamingMsgIndex < 0) return;
+  const msg = state.conversation.messages[streamingMsgIndex];
+  if (!msg) return;
+  if (!streamingDom || !streamingDom.bubble.isConnected) {
+    renderMessages();
+    return;
+  }
+
+  const nearBottom = messagesList.scrollHeight - messagesList.scrollTop - messagesList.clientHeight < 96;
+
+  if (msg.reasoning) {
+    if (!streamingDom.details) {
+      const details = document.createElement('details');
+      details.className = 'reasoning-box';
+      details.open = !msg.content;
+      const sum = document.createElement('summary');
+      sum.textContent = '深度思考过程';
+      const reasoningEl = document.createElement('div');
+      reasoningEl.className = 'reasoning-content';
+      details.append(sum, reasoningEl);
+      streamingDom.bubble.insertBefore(details, streamingDom.body);
+      streamingDom.details = details;
+      streamingDom.reasoningEl = reasoningEl;
+    }
+    streamingDom.reasoningEl.textContent = msg.reasoning;
+    if (msg.content && streamingDom.details.open) {
+      streamingDom.details.open = false;
+    }
+  }
+  if (msg.content) {
+    streamingDom.body.innerHTML = renderMarkdown(msg.content);
+  }
+  if (nearBottom) {
+    messagesList.scrollTop = messagesList.scrollHeight;
   }
 }
 
@@ -472,7 +531,9 @@ window.petAPI.onChatChunk((chunk) => {
   } else if (chunk.type === 'content') {
     msg.content = (msg.content || '') + chunk.delta;
   }
-  renderMessages();
+  if (!streamRafId) {
+    streamRafId = requestAnimationFrame(flushStreamingBubble);
+  }
 });
 
 // ---------- Memory View ----------
@@ -1139,10 +1200,14 @@ document.getElementById('btnClearHistory').onclick = async () => {
   showToast('已清空聊天记录，长期记忆已保留');
 };
 
-// Sync state from main process
+// Sync state from main process (preserve in-flight streaming conversation safely!)
 window.petAPI.onStateUpdated((nextState) => {
   const prevMsgLen = state.conversation?.messages?.length || 0;
-  state = nextState;
+  if (isStreaming && state.conversation) {
+    state = { ...nextState, conversation: state.conversation };
+  } else {
+    state = nextState;
+  }
   renderHeaderAndTheme();
   if (!isStreaming && prevMsgLen !== (state.conversation?.messages?.length || 0)) {
     renderMessages();

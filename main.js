@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, screen, dialog, shell, nativeImage, net, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, screen, dialog, shell, nativeImage, net, protocol, powerMonitor } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -360,23 +360,41 @@ const DEFAULT_CONVERSATION = {
 };
 
 function readJson(filePath, fallback) {
-  try {
-    if (fs.existsSync(filePath)) {
-      const raw = fs.readFileSync(filePath, 'utf-8');
-      return JSON.parse(raw);
+  for (const candidate of [filePath, `${filePath}.bak`]) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const raw = fs.readFileSync(candidate, 'utf-8');
+        if (raw && raw.trim()) {
+          return JSON.parse(raw);
+        }
+      }
+    } catch (err) {
+      console.error('Failed reading', candidate, err);
     }
-  } catch (err) {
-    console.error('Failed reading', filePath, err);
   }
   return structuredClone(fallback);
 }
 
 function writeJson(filePath, data) {
+  const payload = JSON.stringify(data, null, 2);
+  const tmpPath = `${filePath}.tmp`;
+  const bakPath = `${filePath}.bak`;
   try {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+    fs.writeFileSync(tmpPath, payload, 'utf-8');
+    if (fs.existsSync(filePath)) {
+      try { fs.copyFileSync(filePath, bakPath); } catch {}
+    }
+    try {
+      fs.renameSync(tmpPath, filePath);
+    } catch {
+      // Fallback on Windows when AV momentarily holds a file handle
+      fs.writeFileSync(filePath, payload, 'utf-8');
+      try { fs.unlinkSync(tmpPath); } catch {}
+    }
     return true;
   } catch (err) {
     console.error('Failed writing', filePath, err);
+    try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
     return false;
   }
 }
@@ -438,9 +456,9 @@ if (migratedDefaults) {
   writeJson(FILES.cards, stateCards);
 }
 
-// Ensure initial files exist
-writeJson(FILES.config, stateConfig);
-writeJson(FILES.cards, stateCards);
+// Ensure initial files exist without redundant startup writes
+if (!fs.existsSync(FILES.config)) writeJson(FILES.config, stateConfig);
+if (!fs.existsSync(FILES.cards)) writeJson(FILES.cards, stateCards);
 if (!fs.existsSync(FILES.conversation)) writeJson(FILES.conversation, stateConversation);
 if (!fs.existsSync(FILES.memory)) writeJson(FILES.memory, stateMemory);
 
@@ -2111,11 +2129,27 @@ ipcMain.on('chat:typing-state', (_, isTyping) => {
   }
 });
 
+let petPosSaveTimer = null;
+function flushPetPosSave() {
+  if (petPosSaveTimer) {
+    clearTimeout(petPosSaveTimer);
+    petPosSaveTimer = null;
+    writeJson(FILES.config, stateConfig);
+  }
+}
+
 ipcMain.on('pet:save-pos', (_, { x, y }) => {
   if (typeof x === 'number' && typeof y === 'number') {
-    stateConfig.pet.x = Math.round(x);
-    stateConfig.pet.y = Math.round(y);
-    writeJson(FILES.config, stateConfig);
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    if (stateConfig.pet.x === rx && stateConfig.pet.y === ry) return;
+    stateConfig.pet.x = rx;
+    stateConfig.pet.y = ry;
+    if (petPosSaveTimer) clearTimeout(petPosSaveTimer);
+    petPosSaveTimer = setTimeout(() => {
+      petPosSaveTimer = null;
+      writeJson(FILES.config, stateConfig);
+    }, 450);
   }
 });
 
@@ -2480,8 +2514,23 @@ ipcMain.handle('chat:send', async (event, { messagesSnapshot }) => {
   let fullContent = '';
   let fullReasoning = '';
   let lastBroadcastPush = 0;
+  let connectTimer = null;
+
+  const formatApiHttpError = (status, rawErr) => {
+    if (status === 401) return 'API Key 无效或已失效，请在「设置」中检查 DeepSeek API Key';
+    if (status === 402) return 'DeepSeek 账户余额不足，请前往开放平台充值后重试';
+    if (status === 429) return '请求过于频繁，请稍等几秒再发送';
+    if (status >= 500) return `DeepSeek 服务器暂时繁忙 (${status})，请稍后重试`;
+    return `DeepSeek API 错误 (${status}): ${String(rawErr || '').slice(0, 220)}`;
+  };
 
   try {
+    connectTimer = setTimeout(() => {
+      if (activeStreamController === controller) {
+        controller.abort('timeout');
+      }
+    }, 45000);
+
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {
@@ -2491,15 +2540,54 @@ ipcMain.handle('chat:send', async (event, { messagesSnapshot }) => {
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    clearTimeout(connectTimer);
+    connectTimer = null;
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`DeepSeek API 错误 (${res.status}): ${errText.slice(0, 260)}`);
+      throw new Error(formatApiHttpError(res.status, errText));
     }
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
+
+    const processSseLine = (rawLine) => {
+      const line = rawLine.trim();
+      if (!line || !line.startsWith('data:')) return;
+      const dataStr = line.slice(5).trim();
+      if (dataStr === '[DONE]') return;
+      try {
+        const parsed = JSON.parse(dataStr);
+        const delta = parsed?.choices?.[0]?.delta;
+        if (!delta) return;
+
+        if (delta.reasoning_content) {
+          fullReasoning += delta.reasoning_content;
+          if (!event.sender.isDestroyed()) {
+            event.sender.send('chat:chunk', { type: 'reasoning', delta: delta.reasoning_content });
+          }
+        }
+        if (delta.content) {
+          fullContent += delta.content;
+          if (!event.sender.isDestroyed()) {
+            event.sender.send('chat:chunk', { type: 'content', delta: delta.content });
+          }
+          // Real-time live speech broadcast above pet sprite!
+          if (broadcastEnabled && petWindow && !petWindow.isDestroyed()) {
+            const now = Date.now();
+            if (now - lastBroadcastPush > 90) {
+              lastBroadcastPush = now;
+              petWindow.webContents.send('pet:status', {
+                broadcast: { phase: 'streaming', text: fullContent },
+              });
+            }
+          }
+        }
+      } catch {
+        // Ignore partial JSON lines
+      }
+    };
 
     while (true) {
       const { value, done } = await reader.read();
@@ -2508,41 +2596,11 @@ ipcMain.handle('chat:send', async (event, { messagesSnapshot }) => {
 
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
-
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line || !line.startsWith('data:')) continue;
-        const dataStr = line.slice(5).trim();
-        if (dataStr === '[DONE]') continue;
-
-        try {
-          const parsed = JSON.parse(dataStr);
-          const delta = parsed?.choices?.[0]?.delta;
-          if (!delta) continue;
-
-          if (delta.reasoning_content) {
-            fullReasoning += delta.reasoning_content;
-            event.sender.send('chat:chunk', { type: 'reasoning', delta: delta.reasoning_content });
-          }
-          if (delta.content) {
-            fullContent += delta.content;
-            event.sender.send('chat:chunk', { type: 'content', delta: delta.content });
-
-            // Real-time live speech broadcast above pet sprite!
-            if (broadcastEnabled && petWindow && !petWindow.isDestroyed()) {
-              const now = Date.now();
-              if (now - lastBroadcastPush > 90) {
-                lastBroadcastPush = now;
-                petWindow.webContents.send('pet:status', {
-                  broadcast: { phase: 'streaming', text: fullContent },
-                });
-              }
-            }
-          }
-        } catch {
-          // Ignore partial JSON lines
-        }
-      }
+      for (const rawLine of lines) processSseLine(rawLine);
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      for (const rawLine of buffer.split('\n')) processSseLine(rawLine);
     }
 
     // Trigger final semantic choreography + complete broadcast + optional voice above pet
@@ -2562,9 +2620,13 @@ ipcMain.handle('chat:send', async (event, { messagesSnapshot }) => {
 
     return { content: fullContent, reasoning: fullReasoning, aborted: false };
   } catch (err) {
-    if (err.name === 'AbortError') {
+    if (connectTimer) clearTimeout(connectTimer);
+    if (err.name === 'AbortError' || controller.signal.aborted) {
       if (petWindow && !petWindow.isDestroyed()) {
         petWindow.webContents.send('pet:status', { state: 'idle' });
+      }
+      if (controller.signal.reason === 'timeout') {
+        throw new Error('连接 DeepSeek 超时，请检查网络或代理设置后重试');
       }
       return { content: fullContent, reasoning: fullReasoning, aborted: true };
     }
@@ -2573,6 +2635,7 @@ ipcMain.handle('chat:send', async (event, { messagesSnapshot }) => {
     }
     throw err;
   } finally {
+    if (connectTimer) clearTimeout(connectTimer);
     if (activeStreamController === controller) {
       activeStreamController = null;
     }
@@ -2596,16 +2659,37 @@ app.on('second-instance', () => {
 
 app.whenReady().then(() => {
   registerLive2DProtocol();
-  scanVideoPack();
   scanLive2DModels();
   createPetWindow();
   createChatWindow();
   createTray();
   startGameWatcher();
   startWeatherWatcher(true);
+  // Defer optional video-pack folder scan off the initial startup critical path
+  setImmediate(() => {
+    scanVideoPack();
+    broadcastState();
+  });
+
+  // Pause rendering completely when Windows is locked or suspended (0% CPU/GPU)
+  const sendPowerPause = (paused) => {
+    if (petWindow && !petWindow.isDestroyed()) {
+      petWindow.webContents.send('pet:status', { powerPaused: Boolean(paused) });
+    }
+  };
+  powerMonitor.on('suspend', () => sendPowerPause(true));
+  powerMonitor.on('lock-screen', () => sendPowerPause(true));
+  powerMonitor.on('resume', () => sendPowerPause(false));
+  powerMonitor.on('unlock-screen', () => sendPowerPause(false));
 });
 
 app.on('before-quit', () => {
+  isQuitting = true;
+  if (activeStreamController) {
+    try { activeStreamController.abort(); } catch {}
+    activeStreamController = null;
+  }
+  flushPetPosSave();
   stopGameWatcher();
   stopWeatherWatcher();
 });

@@ -220,11 +220,6 @@
   </div>
   <div id="modePill">自由闲聊</div>
 
-  <script src="../assets/live2d/lib/live2dcubismcore.min.js"></script>
-  <script src="../assets/live2d/lib/live2d.min.js"></script>
-  <script src="../assets/live2d/lib/pixi.min.js"></script>
-  <script src="../assets/live2d/lib/pixi-bridge.js"></script>
-  <script src="../assets/live2d/lib/pixi-live2d-display.min.js"></script>
   <script src="./gemini39Engine.js"></script>
   <script>
     const canvas = document.getElementById('stageCanvas');
@@ -892,36 +887,49 @@
 
     const images = {};
     const rigSprites = {};
+    const loadedFormGroups = new Set();
     let customImg = null;
     let customImgUrl = '';
 
-    for (const [k, fileKey] of Object.entries(SPRITE_KEYS)) {
-      const fullImg = new Image();
-      fullImg.src = `../assets/${fileKey}.png`;
-      images[k] = fullImg;
+    // Lazy on-demand form asset loader: only decodes PNGs for the active form (saves ~60MB RAM in Live2D mode!)
+    function ensureFormAssetsLoaded(form) {
+      const group = form === 'original' ? 'original' : (form === 'chibi' ? 'chibi' : null);
+      if (!group || loadedFormGroups.has(group)) return;
+      loadedFormGroups.add(group);
 
-      const meta = RIG_META[fileKey];
-      if (meta) {
-        // Load 100% INTACT HD body + articulated legs (plus articulated front/back arms where split!)
-        const body = new Image();
-        body.src = `../assets/rig/${fileKey}_body.png`;
-        const legL = new Image();
-        legL.src = `../assets/rig/${fileKey}_legL.png`;
-        const legR = new Image();
-        legR.src = `../assets/rig/${fileKey}_legR.png`;
-        let armN = null, armF = null, blink = null;
-        if (meta.hasArticulatedArms) {
-          armN = new Image();
-          armN.src = `../assets/rig/${fileKey}_armN.png`;
-          armF = new Image();
-          armF.src = `../assets/rig/${fileKey}_armF.png`;
+      for (const [k, fileKey] of Object.entries(SPRITE_KEYS)) {
+        const isOrigKey = k === 'original' || k.startsWith('original_');
+        if (group === 'original' && !isOrigKey) continue;
+        if (group === 'chibi' && isOrigKey) continue;
+
+        const meta = RIG_META[fileKey];
+        if (meta) {
+          // Load 100% INTACT HD body + articulated legs (no duplicate full-frame PNG in RAM!)
+          const body = new Image();
+          body.src = `../assets/rig/${fileKey}_body.png`;
+          const legL = new Image();
+          legL.src = `../assets/rig/${fileKey}_legL.png`;
+          const legR = new Image();
+          legR.src = `../assets/rig/${fileKey}_legR.png`;
+          let armN = null, armF = null, blink = null;
+          if (meta.hasArticulatedArms) {
+            armN = new Image();
+            armN.src = `../assets/rig/${fileKey}_armN.png`;
+            armF = new Image();
+            armF.src = `../assets/rig/${fileKey}_armF.png`;
+          }
+          if (fileKey.startsWith('orig_') || fileKey === 'original_side') {
+            meta.hasPixelBlink = true;
+            blink = new Image();
+            blink.src = `../assets/rig/${fileKey}_blink.png`;
+          }
+          rigSprites[k] = { body, legL, legR, armN, armF, blink, meta };
+        } else {
+          // Non-rig sprites (e.g. orig_sleep)
+          const fullImg = new Image();
+          fullImg.src = `../assets/${fileKey}.png`;
+          images[k] = fullImg;
         }
-        if (fileKey.startsWith('orig_') || fileKey === 'original_side') {
-          meta.hasPixelBlink = true;
-          blink = new Image();
-          blink.src = `../assets/rig/${fileKey}_blink.png`;
-        }
-        rigSprites[k] = { body, legL, legR, armN, armF, blink, meta };
       }
     }
 
@@ -1111,6 +1119,7 @@
         pet.baseW = 168 * scale;
         pet.baseH = 196 * scale;
       }
+      ensureFormAssetsLoaded(form);
       const card = getActiveCard();
       if (card && !card.useBuiltinSprites && card.customImageDataUrl) {
         if (customImgUrl !== card.customImageDataUrl) {
@@ -1153,7 +1162,41 @@
       }
     }
 
-    // ---------- 60 FPS Live2D Cubism 2/4/5 Engine (PixiJS + Real Physics, Gaze, Lip-Sync & Motions!) ----------
+    // ---------- 60 FPS Live2D Cubism 2/4/5 Engine (Lazy-loaded ONLY when a Cubism model is selected!) ----------
+    let cubismLibsPromise = null;
+    function loadScriptSequential(src) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error(`加载脚本失败: ${src}`));
+        document.head.appendChild(s);
+      });
+    }
+    function ensureCubismLibsLoaded() {
+      if (typeof PIXI !== 'undefined' && PIXI.live2d && PIXI.live2d.Live2DModel) {
+        return Promise.resolve(true);
+      }
+      if (!cubismLibsPromise) {
+        const scripts = [
+          '../assets/live2d/lib/live2dcubismcore.min.js',
+          '../assets/live2d/lib/live2d.min.js',
+          '../assets/live2d/lib/pixi.min.js',
+          '../assets/live2d/lib/pixi-bridge.js',
+          '../assets/live2d/lib/pixi-live2d-display.min.js',
+        ];
+        cubismLibsPromise = scripts
+          .reduce((p, src) => p.then(() => loadScriptSequential(src)), Promise.resolve())
+          .then(() => Boolean(typeof PIXI !== 'undefined' && PIXI.live2d && PIXI.live2d.Live2DModel))
+          .catch((err) => {
+            cubismLibsPromise = null;
+            console.error('Cubism lazy load failed:', err);
+            return false;
+          });
+      }
+      return cubismLibsPromise;
+    }
+
     function ensureLive2DApp() {
       if (l2dState.app) return l2dState.app;
       if (typeof PIXI === 'undefined' || !PIXI.live2d || !PIXI.live2d.Live2DModel) return null;
@@ -1246,13 +1289,21 @@
 
     async function loadLive2DModelByUrl(url) {
       if (!url || l2dState.loadedUrl === url || l2dState.loadingUrl === url) return;
-      const app = ensureLive2DApp();
-      if (!app) {
+      l2dState.loadingUrl = url;
+      l2dState.lastError = '';
+      const libsOk = await ensureCubismLibsLoaded();
+      if (!libsOk) {
+        l2dState.loadingUrl = '';
         l2dState.lastError = 'Live2D 运行库未就绪';
         return;
       }
-      l2dState.loadingUrl = url;
-      l2dState.lastError = '';
+      if (l2dState.loadingUrl !== url) return;
+      const app = ensureLive2DApp();
+      if (!app) {
+        l2dState.loadingUrl = '';
+        l2dState.lastError = 'Live2D 运行库未就绪';
+        return;
+      }
       try {
         const nextModel = await PIXI.live2d.Live2DModel.from(url, {
           autoInteract: false,
@@ -1891,7 +1942,7 @@
         return 'happy';
       }
       if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') return 'idle';
-      if (aiMoodOverride) return images[aiMoodOverride] ? aiMoodOverride : 'idle';
+      if (aiMoodOverride) return SPRITE_KEYS[aiMoodOverride] ? aiMoodOverride : 'idle';
       if (pet.state === 'idle' && appState?.config?.mode === 'efficiency') return 'work';
       return 'idle';
     }
@@ -1899,11 +1950,13 @@
     function getCurrentSpriteImage() {
       if (customImg && customImg.complete && customImg.naturalWidth > 0) return customImg;
       const key = getCurrentSpriteKey();
-      return images[key] || images.idle;
+      return images[key] || rigSprites[key]?.body || images.idle || rigSprites.idle?.body || null;
     }
 
     function getCurrentRig() {
       if (customImg && customImg.complete && customImg.naturalWidth > 0) return null;
+      const formNow = appState?.config?.pet?.form || 'chibi';
+      if (formNow === 'original' || formNow === 'chibi') ensureFormAssetsLoaded(formNow);
       const key = getCurrentSpriteKey();
       const rig = rigSprites[key] || null;
       if (
@@ -2072,6 +2125,15 @@
       };
     }
 
+    let cachedBubbleRect = null;
+    function refreshBubbleRectCache() {
+      if (bubbleEl.classList.contains('show')) {
+        cachedBubbleRect = bubbleEl.getBoundingClientRect();
+      } else {
+        cachedBubbleRect = null;
+      }
+    }
+
     function hitTest(clientX, clientY) {
       const cy = clientY - TOP_CLIP;
       const b = getPetBounds();
@@ -2079,7 +2141,7 @@
         return true;
       }
       if (bubbleEl.classList.contains('show')) {
-        const br = bubbleEl.getBoundingClientRect();
+        const br = cachedBubbleRect || bubbleEl.getBoundingClientRect();
         if (clientX >= br.left && clientX <= br.right && clientY >= br.top && clientY <= br.bottom) {
           return true;
         }
@@ -2325,13 +2387,37 @@
       }
     }
 
-    // ---------- Main 60fps Physics + Soft-Body Loop (auto-throttles to low-CPU in Game Mode!) ----------
+    // ---------- Main 60fps Physics + Soft-Body Loop (0% CPU when screen locked, auto-throttled in Game Mode!) ----------
     let lastTime = performance.now();
     let lastRenderTime = 0;
     let fxCooldown = 0;
+    let powerPaused = false;
+    let tickPausedTimer = null;
+
+    function resumeTickIfNeeded() {
+      if (tickPausedTimer) {
+        clearTimeout(tickPausedTimer);
+        tickPausedTimer = null;
+        lastTime = performance.now();
+        requestAnimationFrame(tick);
+      }
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !powerPaused) resumeTickIfNeeded();
+    });
 
     function tick(now) {
-      // In quiet Game Mode standby (user isn't interacting), throttle to ~15fps to save CPU/GPU for games!
+      // Zero CPU / GPU when Windows is locked, suspended, or hidden
+      if (powerPaused || document.hidden) {
+        tickPausedTimer = setTimeout(() => {
+          tickPausedTimer = null;
+          lastTime = performance.now();
+          requestAnimationFrame(tick);
+        }, 350);
+        return;
+      }
+
+      // In quiet Game Mode standby (user isn't interacting), throttle to ~24fps to leave max GPU for games!
       const quietGameStandby =
         isGameMode() &&
         !isHovered &&
@@ -2345,7 +2431,7 @@
         joints.earActive === 0 &&
         particles.length === 0;
 
-      if (quietGameStandby && now - lastRenderTime < 33) {
+      if (quietGameStandby && now - lastRenderTime < 42) {
         requestAnimationFrame(tick);
         return;
       }
@@ -3063,38 +3149,40 @@
       c.restore();
     }
 
-    // ---------- Offscreen HiDPI Pose Crossfade Buffers (150ms silky turnaround & pose transitions!) ----------
+    // ---------- Offscreen HiDPI Pose Crossfade Buffers (Lazy-allocated ONLY for 2D/Video forms!) ----------
     const POSE_BUF_DIP = 520;
     const POSE_ANCHOR_X = 260;
     const POSE_ANCHOR_Y = 472;
-    const poseCurCanvas = document.createElement('canvas');
-    const posePrevCanvas = document.createElement('canvas');
-    const poseLastCanvas = document.createElement('canvas');
-    const poseCurCtx = poseCurCanvas.getContext('2d');
-    const posePrevCtx = posePrevCanvas.getContext('2d');
-    const poseLastCtx = poseLastCanvas.getContext('2d');
+    let poseCurCanvas = null;
+    let posePrevCanvas = null;
+    let poseCurCtx = null;
+    let posePrevCtx = null;
     let poseBufDpr = 0;
     let lastPoseVisualId = '';
     let poseFadeT = 1.0;
 
     function ensurePoseBuffers() {
+      if (!poseCurCanvas) {
+        poseCurCanvas = document.createElement('canvas');
+        posePrevCanvas = document.createElement('canvas');
+        poseCurCtx = poseCurCanvas.getContext('2d');
+        posePrevCtx = posePrevCanvas.getContext('2d');
+      }
       if (poseBufDpr === dpr) return;
       poseBufDpr = dpr;
       const px = Math.round(POSE_BUF_DIP * dpr);
-      for (const cv of [poseCurCanvas, posePrevCanvas, poseLastCanvas]) {
-        cv.width = px;
-        cv.height = px;
-      }
+      poseCurCanvas.width = px;
+      poseCurCanvas.height = px;
+      posePrevCanvas.width = px;
+      posePrevCanvas.height = px;
       poseCurCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       posePrevCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      poseLastCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       lastPoseVisualId = '';
       poseFadeT = 1.0;
     }
 
     // ---------- Crisp HD Articulated Renderer (Planted Feet + 45° Turnaround Crossfade!) ----------
     function renderScene(now, dt, groundY) {
-      ensurePoseBuffers();
       ctx.clearRect(0, 0, viewW, viewH);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
@@ -3154,6 +3242,7 @@
       }
 
       // B2. Magic / Thinking spinning halo (only for chibi magic/thinking; keep Original modern & clean!)
+      ensurePoseBuffers();
       if (!isOrigForm && (aiMoodOverride === 'thinking' || pet.state === 'float_magic' || pet.state === 'study_focus' || pet.isFloating)) {
         ctx.save();
         ctx.translate(drawFeetX, drawFeetY - h * 0.56);
@@ -3212,10 +3301,11 @@
         ? `vid:${activeVideo.slot}:${activeVideo.flipX}`
         : `${spriteKey}:${pet.facingScaleX < 0 ? -1 : 1}`;
       if (lastPoseVisualId && poseVisualId !== lastPoseVisualId) {
+        // poseCurCanvas still holds the exact last rendered frame -> copy ONCE only on pose change (0 steady-state blits!)
         posePrevCtx.save();
         posePrevCtx.setTransform(1, 0, 0, 1, 0, 0);
         posePrevCtx.clearRect(0, 0, posePrevCanvas.width, posePrevCanvas.height);
-        posePrevCtx.drawImage(poseLastCanvas, 0, 0);
+        posePrevCtx.drawImage(poseCurCanvas, 0, 0);
         posePrevCtx.restore();
         poseFadeT = 0.0;
       }
@@ -3409,13 +3499,6 @@
       }
       ctx.restore();
 
-      // Snapshot current rendered pose into poseLastCanvas for next transition
-      poseLastCtx.save();
-      poseLastCtx.setTransform(1, 0, 0, 1, 0, 0);
-      poseLastCtx.clearRect(0, 0, poseLastCanvas.width, poseLastCanvas.height);
-      poseLastCtx.drawImage(poseCurCanvas, 0, 0);
-      poseLastCtx.restore();
-
       // D. Ambient floating four-pointed stars orbiting gently (hidden in quiet Game Mode standby)
       if (!quietDim) {
         for (const s of ambientStars) {
@@ -3445,42 +3528,82 @@
         ctx.globalAlpha = alpha;
         ctx.font = `700 ${Math.round(p.size)}px "Segoe UI", sans-serif`;
         ctx.fillStyle = p.color;
-        ctx.shadowColor = 'rgba(20, 12, 48, 0.5)';
-        ctx.shadowBlur = 6;
         ctx.fillText(p.char, p.x, p.y);
         ctx.restore();
       }
     }
 
+    // Pre-baked glowing 4-point star sprite cache (eliminates 180 CPU shadowBlur Gaussian blurs/sec!)
+    const starSpriteCache = new Map();
+    function getStarSprite(color) {
+      let sp = starSpriteCache.get(color);
+      if (sp) return sp;
+      const sz = 48;
+      const c = document.createElement('canvas');
+      c.width = sz;
+      c.height = sz;
+      const g = c.getContext('2d');
+      const mid = sz / 2;
+      const r = 13;
+      g.save();
+      g.fillStyle = color;
+      g.shadowColor = color;
+      g.shadowBlur = 9;
+      g.beginPath();
+      g.moveTo(mid, mid - r);
+      g.quadraticCurveTo(mid, mid, mid + r, mid);
+      g.quadraticCurveTo(mid, mid, mid, mid + r);
+      g.quadraticCurveTo(mid, mid, mid - r, mid);
+      g.quadraticCurveTo(mid, mid, mid, mid - r);
+      g.fill();
+      g.restore();
+      starSpriteCache.set(color, c);
+      return c;
+    }
+
     function drawFourPointStar(cx, cy, r, color, alpha) {
+      const sp = getStarSprite(color);
+      const drawSz = r * (48 / 13);
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 8;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - r);
-      ctx.quadraticCurveTo(cx, cy, cx + r, cy);
-      ctx.quadraticCurveTo(cx, cy, cx, cy + r);
-      ctx.quadraticCurveTo(cx, cy, cx - r, cy);
-      ctx.quadraticCurveTo(cx, cy, cx, cy - r);
-      ctx.fill();
+      ctx.drawImage(sp, cx - drawSz * 0.5, cy - drawSz * 0.5, drawSz, drawSz);
       ctx.restore();
     }
 
+    // Dirty-checked overlay sync (0 DOM style writes & 0 redundant IPC when stationary!)
+    const overlayCache = { bx: null, by: null, px: null, py: null, pShow: null, bShow: null, rectKey: '' };
     function syncOverlayUI(now) {
       const b = getPetBounds();
-      const bubbleX = Math.max(148, Math.min(viewW - 148, pet.x));
-      const bubbleY = Math.max(SAFE_TOP_Y + 96, pet.y - b.height - 10);
-      bubbleEl.style.left = `${bubbleX}px`;
-      bubbleEl.style.top = `${bubbleY}px`;
-
+      const bubbleX = Math.round(Math.max(148, Math.min(viewW - 148, pet.x)));
+      const bubbleY = Math.round(Math.max(SAFE_TOP_Y + 96, pet.y - b.height - 10));
       const bubbleShowing = bubbleEl.classList.contains('show');
-      modePillEl.style.left = `${Math.max(64, Math.min(viewW - 64, pet.x))}px`;
-      modePillEl.style.top = `${Math.max(SAFE_TOP_Y + 32, TOP_CLIP + pet.y - b.height - 8)}px`;
-      modePillEl.classList.toggle('show', isHovered && !isDragging && !bubbleShowing);
 
-      // Report bounding rect at ~50fps whenever moving & chat is open so dialog follows Gamini smoothly!
+      if (bubbleX !== overlayCache.bx || bubbleY !== overlayCache.by) {
+        overlayCache.bx = bubbleX;
+        overlayCache.by = bubbleY;
+        bubbleEl.style.left = `${bubbleX}px`;
+        bubbleEl.style.top = `${bubbleY}px`;
+        if (bubbleShowing) refreshBubbleRectCache();
+      } else if (bubbleShowing !== overlayCache.bShow) {
+        refreshBubbleRectCache();
+      }
+      overlayCache.bShow = bubbleShowing;
+
+      const pillX = Math.round(Math.max(64, Math.min(viewW - 64, pet.x)));
+      const pillY = Math.round(Math.max(SAFE_TOP_Y + 32, TOP_CLIP + pet.y - b.height - 8));
+      const pillShow = isHovered && !isDragging && !bubbleShowing;
+      if (pillX !== overlayCache.px || pillY !== overlayCache.py) {
+        overlayCache.px = pillX;
+        overlayCache.py = pillY;
+        modePillEl.style.left = `${pillX}px`;
+        modePillEl.style.top = `${pillY}px`;
+      }
+      if (pillShow !== overlayCache.pShow) {
+        overlayCache.pShow = pillShow;
+        modePillEl.classList.toggle('show', pillShow);
+      }
+
+      // Report bounding rect ONLY when bounds changed (eliminates idle IPC chatter!)
       const isMovingNow =
         isDragging ||
         pet.state === 'stroll' ||
@@ -3490,22 +3613,28 @@
         pet.state === 'airborne' ||
         pet.state === 'float_magic' ||
         pet.isFloating;
-      const reportInterval = chatOpen && isMovingNow ? 18 : 110;
+      const reportInterval = chatOpen && isMovingNow ? 18 : 140;
       if (now - lastReportTime >= reportInterval) {
-        lastReportTime = now;
-        window.petAPI.reportPetRect(getPetBounds());
+        const rectKey = `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.width)},${Math.round(b.height)}`;
+        if (rectKey !== overlayCache.rectKey) {
+          overlayCache.rectKey = rectKey;
+          lastReportTime = now;
+          window.petAPI.reportPetRect(b);
+        }
       }
     }
 
     // ---------- Pointer Interactions (Click-through + Pick-up Physics + Pat-head) ----------
+    let lastMouseHitAt = 0;
     window.addEventListener('mousemove', (e) => {
+      const tNow = performance.now();
       const cy = e.clientY - TOP_CLIP;
       const dxMouse = e.clientX - mouse.lastX;
       mouse.vx = dxMouse;
       mouse.x = e.clientX;
       mouse.y = cy;
       mouse.lastX = e.clientX;
-      mouse.lastMoveTime = performance.now();
+      mouse.lastMoveTime = tNow;
 
       // Detect playful mouse waving near Gamini (muted in Game Mode)
       if (!isGameMode()) {
@@ -3529,7 +3658,6 @@
           pet.y = nextY;
 
           // Record recent samples for smooth throw velocity
-          const tNow = performance.now();
           dragSamples.push({ x: nextX, y: nextY, t: tNow });
           while (dragSamples.length > 6 || (dragSamples.length > 1 && tNow - dragSamples[0].t > 90)) {
             dragSamples.shift();
@@ -3548,6 +3676,10 @@
         }
         return;
       }
+
+      // Throttle non-dragging hit-testing to ~60Hz (prevents 1000Hz gaming mice from burning CPU!)
+      if (tNow - lastMouseHitAt < 16) return;
+      lastMouseHitAt = tNow;
 
       const hit = hitTest(e.clientX, e.clientY);
       if (hit && !isHovered) {
@@ -3721,6 +3853,10 @@
     });
 
     window.petAPI.onPetStatus((status) => {
+      if (typeof status?.powerPaused === 'boolean') {
+        powerPaused = status.powerPaused;
+        if (!powerPaused) resumeTickIfNeeded();
+      }
       if (typeof status?.chatOpen === 'boolean') {
         chatOpen = status.chatOpen;
         if (!chatOpen) userTyping = false;
