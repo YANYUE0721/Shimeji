@@ -330,7 +330,6 @@ const DEFAULT_CONFIG = {
     gameMode: false, // 手动游戏模式：安静待机不打扰
     autoGameDetect: true, // 自动检测电脑是否正在运行游戏
     activitySense: true, // 零风险智能场景感知（仅读取前台窗口标题与进程名，绝不触碰游戏内存/画面）
-    voiceEnabled: true, // Gamini 中文语音播报
     broadcastOnPet: true, // 回复时在立绘头顶播报
     weatherEnabled: true, // 权限开关：允许查看实时天气（问答 + 状态）
     weatherProactive: true, // 天冷、天热、落雨、大风、大温差时主动提醒关怀
@@ -650,23 +649,6 @@ function friendlyGameName(raw) {
   return raw;
 }
 
-function cleanSpeechText(raw) {
-  if (!raw || typeof raw !== 'string') return '';
-  let text = raw
-    .replace(/```[\s\S]*?```/g, '，代码部分我写在对话框里啦，')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[#*_>~✦✨🎵🐾🎮👀🔊💡🌙☀️]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (text.length > 110) {
-    const cut = text.slice(0, 110);
-    const lastPunc = Math.max(cut.lastIndexOf('。'), cut.lastIndexOf('！'), cut.lastIndexOf('？'), cut.lastIndexOf('～'), cut.lastIndexOf('，'));
-    text = (lastPunc > 30 ? cut.slice(0, lastPunc + 1) : cut) + '……';
-  }
-  return text;
-}
-
 function classifyUserActivity(procName, title) {
   const p = (procName || '').toLowerCase();
   const t = (title || '').toLowerCase();
@@ -766,7 +748,6 @@ function handleActivityUpdate(isGame, procName, title) {
   petWindow.webContents.send('pet:status', {
     semanticAction: preset.action === 'happy_idle' ? 'greet_wave' : preset.action,
     bubble: line,
-    speak: stateConfig.pet?.voiceEnabled !== false ? cleanSpeechText(line) : undefined,
   });
 }
 
@@ -835,7 +816,6 @@ function startGameWatcher() {
               petWindow.webContents.send('pet:status', {
                 semanticAction: 'celebrate',
                 bubble: msg,
-                speak: stateConfig.pet?.voiceEnabled !== false ? cleanSpeechText(msg) : undefined,
               });
             } else if (!detected && prevDetected) {
               lastActivityCategory = '';
@@ -844,7 +824,6 @@ function startGameWatcher() {
               petWindow.webContents.send('pet:status', {
                 semanticAction: 'greet_wave',
                 bubble: msg,
-                speak: stateConfig.pet?.voiceEnabled !== false ? cleanSpeechText(msg) : undefined,
               });
             }
           }
@@ -1141,16 +1120,6 @@ function updateTrayMenu() {
       },
     },
     {
-      label: '🔊 Gamini 语音播报（中文语音）',
-      type: 'checkbox',
-      checked: stateConfig.pet.voiceEnabled !== false,
-      click: (item) => {
-        stateConfig.pet.voiceEnabled = item.checked;
-        writeJson(FILES.config, stateConfig);
-        broadcastState();
-      },
-    },
-    {
       label: '自由走动（自主漫游）',
       type: 'checkbox',
       checked: stateConfig.pet.wander !== false,
@@ -1435,7 +1404,6 @@ function sendPetWeatherNotice(text, action = 'greet_wave', packAction = null) {
     packAction: packAction || undefined,
     duration: packAction ? 10 : undefined,
     bubble: text,
-    speak: stateConfig.pet?.voiceEnabled !== false ? cleanSpeechText(text) : undefined,
   });
 }
 
@@ -2327,16 +2295,6 @@ ipcMain.on('pet:context-menu', () => {
       },
     },
     {
-      label: '🔊 Gamini 语音播报（中文语音）',
-      type: 'checkbox',
-      checked: stateConfig.pet.voiceEnabled !== false,
-      click: (item) => {
-        stateConfig.pet.voiceEnabled = item.checked;
-        writeJson(FILES.config, stateConfig);
-        broadcastState();
-      },
-    },
-    {
       label: '自由走动（自主漫游）',
       type: 'checkbox',
       checked: stateConfig.pet.wander !== false,
@@ -2611,9 +2569,6 @@ ipcMain.handle('chat:send', async (event, { messagesSnapshot }) => {
         semanticAction: replyAction || undefined,
         broadcast: broadcastEnabled && fullContent.trim()
           ? { phase: 'done', text: fullContent }
-          : undefined,
-        speak: stateConfig.pet?.voiceEnabled !== false && fullContent.trim()
-          ? cleanSpeechText(fullContent)
           : undefined,
       });
     }

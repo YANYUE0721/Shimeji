@@ -1408,7 +1408,6 @@
           pet.state === 'affection_spin' ||
           pet.state === 'comfort_hug' ||
           aiMoodOverride === 'happy';
-        const ttsSpeaking = 'speechSynthesis' in window && window.speechSynthesis.speaking;
         return r.render(drawFeetX, drawFeetY, targetH, {
           now,
           dt,
@@ -1434,7 +1433,7 @@
             (pet.state === 'idle' && appState?.config?.mode === 'efficiency' && !isGameMode()),
           isHappy: isLivelyNow,
           isPout: pet.state === 'pout_stomp',
-          isTalking: isTalking || ttsSpeaking,
+          isTalking,
           isHovered,
           blink: joints.blink,
           mouthOpen: joints.mouthOpen,
@@ -1822,46 +1821,6 @@
       vidGl.uniform1f(vidShader.uStrength, strength);
       vidGl.drawArrays(vidGl.TRIANGLE_STRIP, 0, 4);
       return true;
-    }
-
-    // ---------- Zero-Dependency Chinese Voice (Web Speech TTS) ----------
-    let cachedZhVoice = null;
-    function pickZhVoice() {
-      if (!('speechSynthesis' in window)) return null;
-      const voices = window.speechSynthesis.getVoices() || [];
-      if (!voices.length) return cachedZhVoice;
-      const preferred = ['xiaoyi', 'xiaoxiao', 'huihui', 'yaoyao', 'tingting', 'meijia'];
-      for (const kw of preferred) {
-        const hit = voices.find((v) => /zh/i.test(v.lang) && v.name.toLowerCase().includes(kw));
-        if (hit) {
-          cachedZhVoice = hit;
-          return hit;
-        }
-      }
-      cachedZhVoice = voices.find((v) => /zh-cn/i.test(v.lang)) || voices.find((v) => /zh/i.test(v.lang)) || null;
-      return cachedZhVoice;
-    }
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.onvoiceschanged = () => pickZhVoice();
-      pickZhVoice();
-    }
-
-    function speakText(text) {
-      if (!text || typeof text !== 'string' || !('speechSynthesis' in window)) return;
-      if (appState?.config?.pet?.voiceEnabled === false) return;
-      const cleaned = text.trim();
-      if (!cleaned) return;
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(cleaned);
-        utter.lang = 'zh-CN';
-        const v = pickZhVoice();
-        if (v) utter.voice = v;
-        utter.rate = 1.06;
-        utter.pitch = 1.12;
-        utter.volume = 0.85;
-        window.speechSynthesis.speak(utter);
-      } catch {}
     }
 
     function isSideProfileMotion() {
@@ -2999,9 +2958,8 @@
         }
       }
 
-      // 5. Live 60 FPS Talking Mouth Sync
-      const ttsSpeaking = 'speechSynthesis' in window && window.speechSynthesis.speaking;
-      const shouldSpeakMouth = (isTalking || ttsSpeaking) && key !== 'original_sleep';
+      // 5. Live 60 FPS Talking Mouth Sync (synced to live reply broadcast!)
+      const shouldSpeakMouth = isTalking && key !== 'original_sleep';
       const targetMouth = shouldSpeakMouth
         ? Math.max(0, 0.30 + 0.70 * Math.abs(Math.sin(now * 0.019) * Math.cos(now * 0.008 + 0.7)))
         : 0;
@@ -3937,9 +3895,6 @@
       }
       if (status?.bubble) {
         showBubble(status.bubble, 5600);
-      }
-      if (status?.speak) {
-        speakText(status.speak);
       }
     });
 
