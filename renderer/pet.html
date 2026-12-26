@@ -1,0 +1,1432 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: gamini-l2d:; connect-src 'self' gamini-l2d:; object-src 'none'; base-uri 'none';" />
+  <title></title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      font-family: 'Google Sans', 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
+    }
+
+    #stageCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    #live2dCanvas,
+    #gemini39Canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: none;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* Google Material 3 Speech Broadcast Card (Pure white default, authentic Gemini dark toggle) */
+    #bubble {
+      position: fixed;
+      left: 0;
+      top: 0;
+      transform: translate(-50%, -100%) scale(0.94);
+      min-width: 96px;
+      max-width: 280px;
+      padding: 10px 15px;
+      border-radius: 18px;
+      background: #ffffff;
+      border: 1px solid #e3e3e3;
+      color: #1f1f1f;
+      font-size: 13px;
+      line-height: 1.55;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.11), 0 1px 3px rgba(0, 0, 0, 0.06);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.2, 0, 0, 1), background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+      z-index: 30;
+    }
+
+    #bubble::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: -5px;
+      width: 9px;
+      height: 9px;
+      background: #ffffff;
+      border-right: 1px solid #e3e3e3;
+      border-bottom: 1px solid #e3e3e3;
+      transform: translateX(-50%) rotate(45deg);
+    }
+
+    #bubble.theme-dark {
+      background: #1e1f20;
+      border-color: #333537;
+      color: #e3e3e3;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 1px 3px rgba(0, 0, 0, 0.3);
+    }
+
+    #bubble.theme-dark::after {
+      background: #1e1f20;
+      border-right-color: #333537;
+      border-bottom-color: #333537;
+    }
+
+    #bubble.show {
+      opacity: 1;
+      transform: translate(-50%, -100%) scale(1);
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    .bubble-text {
+      max-height: 112px;
+      overflow: hidden;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .bubble-footer {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 7px;
+      padding-top: 6px;
+      border-top: 1px solid #edf0f5;
+      font-size: 11px;
+      color: #5f6368;
+    }
+
+    #bubble.theme-dark .bubble-footer {
+      border-top-color: #2d2e31;
+      color: #9aa0a6;
+    }
+
+    .bubble-footer.visible {
+      display: flex;
+    }
+
+    .bubble-close {
+      border: none;
+      background: transparent;
+      color: #5f6368;
+      cursor: pointer;
+      font-size: 11px;
+      padding: 0 3px;
+    }
+
+    .bubble-close:hover {
+      color: #1f1f1f;
+    }
+
+    #bubble.theme-dark .bubble-close {
+      color: #9aa0a6;
+    }
+
+    #bubble.theme-dark .bubble-close:hover {
+      color: #e3e3e3;
+    }
+
+    /* Clean Google Material 3 Hover Status Chip */
+    #modePill {
+      position: fixed;
+      left: 0;
+      top: 0;
+      transform: translate(-50%, -100%) translateY(4px);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 11px 4px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      color: #3c4043;
+      background: #ffffff;
+      border: 1px solid #e3e3e3;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.05);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.2, 0, 0, 1), background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+      z-index: 25;
+      white-space: nowrap;
+    }
+
+    #modePill::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #4285f4, #9b72cb);
+      flex-shrink: 0;
+    }
+
+    #modePill.efficiency::before {
+      background: #1a73e8;
+    }
+
+    #modePill.game-mode::before {
+      background: #188038;
+    }
+
+    #modePill.theme-dark {
+      background: #1e1f20;
+      border-color: #333537;
+      color: #e3e3e3;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    }
+
+    #modePill.theme-dark.efficiency::before {
+      background: #8ab4f8;
+    }
+
+    #modePill.theme-dark.game-mode::before {
+      background: #81c995;
+    }
+
+    #modePill.show {
+      opacity: 1;
+      transform: translate(-50%, -100%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stageCanvas"></canvas>
+  <canvas id="live2dCanvas"></canvas>
+  <canvas id="gemini39Canvas"></canvas>
+  <div id="bubble">
+    <div class="bubble-text" id="bubbleText"></div>
+    <div class="bubble-footer" id="bubbleFooter">
+      <span id="bubblePager">点击继续</span>
+      <button class="bubble-close" id="bubbleClose" title="关闭播报">✕</button>
+    </div>
+  </div>
+  <div id="modePill">自由闲聊</div>
+
+  <script src="./gemini39Engine.js"></script>
+  <script>
+    const canvas = document.getElementById('stageCanvas');
+    const ctx = canvas.getContext('2d');
+    const live2dCanvas = document.getElementById('live2dCanvas');
+    const gemini39Canvas = document.getElementById('gemini39Canvas');
+    const bubbleEl = document.getElementById('bubble');
+    const bubbleTextEl = document.getElementById('bubbleText');
+    const bubbleFooterEl = document.getElementById('bubbleFooter');
+    const bubblePagerEl = document.getElementById('bubblePager');
+    const bubbleCloseEl = document.getElementById('bubbleClose');
+    const modePillEl = document.getElementById('modePill');
+
+    // Top 36px of petWindow is clipped via SetWindowRgn so coordinates map 1:1 to screen workArea!
+    const SAFE_TOP_Y = 38;
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+    let dpr = window.devicePixelRatio || 1;
+    let petInitialized = false;
+
+    const l2dState = {
+      app: null,
+      model: null,
+      layered39: null,
+      mode: 'layered39', // 'layered39' | 'cubism'
+      loadedUrl: '',
+      loadingUrl: '',
+      lastError: '',
+      lastMotionAt: 0,
+    };
+
+    function resizeCanvas() {
+      dpr = window.devicePixelRatio || 1;
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+      canvas.width = Math.round(viewW * dpr);
+      canvas.height = Math.round(viewH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (l2dState.app) {
+        l2dState.app.renderer.resize(viewW, viewH);
+      }
+      if (l2dState.layered39) {
+        l2dState.layered39.resize(viewW, viewH, dpr);
+      }
+      if (petInitialized) {
+        clampPetIntoViewport();
+      }
+    }
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    // ---------- App, Mouse & Stationary Live2D Pet State ----------
+    let appState = null;
+    let chatOpen = false;
+    let userTyping = false;
+    let isAiBusy = false;
+    let aiMoodOverride = null; // 'thinking' | 'happy' | 'work' | null
+    let aiMoodTimer = null;
+    let bubbleTimer = null;
+    let lastReportTime = 0;
+
+    let isHovered = false;
+    let isDragging = false;
+    let dragMoved = false;
+    let dragStartMouseX = 0;
+    let dragStartMouseY = 0;
+    let dragOffsetX = 0;
+    let dragOffsetY = 0;
+    let dragChatterShown = false;
+    let singleClickTimer = null;
+
+    let currentlyIgnoringMouse = true;
+    function setMouseIgnore(ignore) {
+      if (currentlyIgnoringMouse === ignore) return;
+      currentlyIgnoringMouse = ignore;
+      window.petAPI.setIgnoreMouse(ignore);
+      document.body.style.cursor = ignore ? 'default' : (isDragging ? 'grabbing' : 'grab');
+    }
+
+    const mouse = {
+      x: window.innerWidth / 2,
+      y: window.innerHeight / 2,
+      lastMoveTime: 0,
+    };
+
+    const pet = {
+      x: viewW - 140,
+      y: viewH - 6,
+      baseW: 210,
+      baseH: 300,
+      tilt: 0,
+      tiltV: 0,
+      isFloating: false,
+      floatAnchorY: viewH - 6,
+      state: 'idle',
+      stateTimer: 6.5,
+      stateElapsed: 0,
+      isCommanded: false,
+      affection: 0,
+      boredom: 0,
+    };
+
+    const joints = {
+      earL: 0,
+      earR: 0,
+      earTimer: 3.2,
+      earActive: 0,
+      earPhase: 0,
+      blink: 0,
+      blinkTimer: 2.6,
+      blinkPhase: 0,
+      doubleBlinkQueued: false,
+      mouthOpen: 0,
+    };
+
+    const particles = [];
+    function emitParticles(x, y, count = 6, type = 'star') {
+      const sets = {
+        star:  { chars: ['✦', '✧', '★', '⋆'], colors: ['#f472b6', '#fbbf24', '#a78bfa', '#38bdf8'] },
+        heart: { chars: ['♡', '♥', '✦'], colors: ['#f472b6', '#fb7185', '#c084fc'] },
+        music: { chars: ['♪', '♫', '♩'], colors: ['#38bdf8', '#f472b6', '#fbbf24', '#a78bfa'] },
+        sleep: { chars: ['z', 'Z', 'zZz'], colors: ['#c4b5fd', '#93c5fd', '#e9d5ff'] },
+        idea:  { chars: ['✦', '!', '✧'], colors: ['#fbbf24', '#f472b6', '#38bdf8'] },
+        pout:  { chars: ['💢', '!', '⚡'], colors: ['#fb7185', '#f97316', '#fbbf24'] },
+      };
+      const cfg = sets[type] || sets.star;
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x: x + (Math.random() - 0.5) * 34,
+          y: y + (Math.random() - 0.5) * 18,
+          vx: (Math.random() - 0.5) * (type === 'sleep' ? 18 : 65),
+          vy: type === 'sleep' ? -(22 + Math.random() * 18) : -(45 + Math.random() * 65),
+          life: 0,
+          maxLife: type === 'sleep' ? 1.8 : (0.75 + Math.random() * 0.45),
+          char: cfg.chars[i % cfg.chars.length],
+          color: cfg.colors[i % cfg.colors.length],
+          size: type === 'sleep' ? (11 + Math.random() * 5) : (12 + Math.random() * 6),
+        });
+      }
+    }
+
+    function isGameMode() {
+      if (typeof appState?.runtime?.effectiveGameMode === 'boolean') {
+        return appState.runtime.effectiveGameMode;
+      }
+      return Boolean(appState?.config?.pet?.gameMode);
+    }
+
+    function shouldPauseForChat() {
+      if (!chatOpen) return false;
+      const isMini = (appState?.config?.pet?.chatSizeMode || 'normal') === 'mini';
+      return isMini ? userTyping : true;
+    }
+
+    function updateVisualDimensions() {
+      if (!appState) return;
+      const scale = Math.max(0.6, Math.min(1.5, Number(appState.config.pet?.scale) || 1.0));
+      const extraScale = Math.max(0.6, Math.min(1.6, Number(appState.config.pet?.live2dScale) || 1.0));
+      const totalScale = scale * extraScale;
+      pet.baseW = 210 * totalScale;
+      pet.baseH = 300 * totalScale;
+
+      const mode = appState.config.mode || 'casual';
+      const gaming = isGameMode();
+      const isDark = appState.config.pet?.theme === 'dark';
+      bubbleEl.classList.toggle('theme-dark', isDark);
+      modePillEl.classList.toggle('theme-dark', isDark);
+      const autoName = appState.runtime?.autoGameDetected ? appState.runtime.detectedGameName : '';
+      modePillEl.textContent = gaming
+        ? (autoName ? `游戏中 · ${autoName.slice(0, 12)}` : '游戏勿扰')
+        : (mode === 'efficiency' ? '效率助手' : '自由闲聊');
+      modePillEl.classList.toggle('game-mode', gaming);
+      modePillEl.classList.toggle('efficiency', !gaming && mode === 'efficiency');
+
+      if (gaming && !pet.isCommanded && !isDragging) {
+        pet.state = 'idle';
+        pet.stateTimer = 8 + Math.random() * 5;
+      }
+      syncLive2DRuntime();
+    }
+
+    // ---------- 60 FPS Live2D Engine (Built-in 39-layer WebGL2 + Lazy Cubism 2/3/4/5 Support) ----------
+    let cubismLibsPromise = null;
+    function loadScriptSequential(src) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error(`加载脚本失败: ${src}`));
+        (document.head || document.documentElement || document.body)?.appendChild(s);
+      });
+    }
+
+    function ensureCubismLibsLoaded() {
+      if (typeof PIXI !== 'undefined' && PIXI.live2d && PIXI.live2d.Live2DModel) {
+        return Promise.resolve(true);
+      }
+      if (!cubismLibsPromise) {
+        const scripts = [
+          '../assets/live2d/lib/live2dcubismcore.min.js',
+          '../assets/live2d/lib/live2d.min.js',
+          '../assets/live2d/lib/pixi.min.js',
+          '../assets/live2d/lib/pixi-bridge.js',
+          '../assets/live2d/lib/pixi-live2d-display.min.js',
+        ];
+        cubismLibsPromise = scripts
+          .reduce((p, src) => p.then(() => loadScriptSequential(src)), Promise.resolve())
+          .then(() => Boolean(typeof PIXI !== 'undefined' && PIXI.live2d && PIXI.live2d.Live2DModel))
+          .catch((err) => {
+            cubismLibsPromise = null;
+            console.error('Cubism lazy load failed:', err);
+            return false;
+          });
+      }
+      return cubismLibsPromise;
+    }
+
+    function ensureLive2DApp() {
+      if (l2dState.app) return l2dState.app;
+      if (typeof PIXI === 'undefined' || !PIXI.live2d || !PIXI.live2d.Live2DModel) return null;
+      l2dState.app = new PIXI.Application({
+        view: live2dCanvas,
+        width: viewW,
+        height: viewH,
+        transparent: true,
+        backgroundAlpha: 0,
+        autoDensity: true,
+        resolution: window.devicePixelRatio || 1,
+        antialias: true,
+        autoStart: true,
+      });
+      return l2dState.app;
+    }
+
+    function resolveSelectedLive2DModelInfo() {
+      const models = appState?.runtime?.live2d?.models || [];
+      if (!models.length) {
+        return {
+          id: 'builtin:ai-gemini',
+          name: 'Gemini 娘（39层 Live2D · 默认）',
+          engine: 'layered39',
+          url: '../assets/ai-gemini/rig.json',
+          baseDir: '../assets/ai-gemini/',
+        };
+      }
+      const wanted = appState?.config?.pet?.live2dModelId;
+      return models.find((m) => m.id === wanted) || models[0];
+    }
+
+    function applyLive2DParam(coreModel, id4, id2, value) {
+      if (!coreModel) return;
+      try {
+        if (typeof coreModel.setParameterValueById === 'function') {
+          coreModel.setParameterValueById(id4, value);
+        } else if (typeof coreModel.setParamFloat === 'function') {
+          coreModel.setParamFloat(id2, value);
+        }
+      } catch {}
+    }
+
+    function triggerLive2DMotion(kind = 'tap') {
+      if (l2dState.mode === 'layered39' && l2dState.layered39) {
+        l2dState.layered39.triggerReaction(kind);
+        return;
+      }
+      const model = l2dState.model;
+      if (!model) return;
+      const now = performance.now();
+      if (now - l2dState.lastMotionAt < 450 && kind !== 'pat') return;
+      l2dState.lastMotionAt = now;
+      try {
+        const defs = model.internalModel?.motionManager?.definitions || {};
+        const groups = Object.keys(defs);
+        if (!groups.length) return;
+        const pickGroup = (candidates) => candidates.find((c) => groups.includes(c));
+        const group =
+          kind === 'idle'
+            ? (pickGroup(['Idle', 'idle', '']) || groups[0])
+            : (pickGroup(['TapBody', 'Tap', 'Flick', 'FlickHead', 'Happy', 'Shake', 'TapHead']) ||
+               groups.find((g) => g.toLowerCase() !== 'idle') ||
+               groups[0]);
+        const priority = PIXI.live2d.MotionPriority ? PIXI.live2d.MotionPriority.NORMAL : 2;
+        if (group !== null && group !== undefined) {
+          model.motion(group, undefined, priority).catch?.(() => {});
+        }
+        if ((kind === 'pat' || kind === 'happy') && typeof model.expression === 'function') {
+          const exps = model.internalModel?.motionManager?.expressionManager?.definitions;
+          if (Array.isArray(exps) && exps.length > 0) {
+            model.expression().catch?.(() => {});
+          }
+        }
+      } catch {}
+    }
+
+    async function loadLive2DModelByUrl(url) {
+      if (!url || l2dState.loadedUrl === url || l2dState.loadingUrl === url) return;
+      l2dState.loadingUrl = url;
+      l2dState.lastError = '';
+      const libsOk = await ensureCubismLibsLoaded();
+      if (!libsOk) {
+        l2dState.loadingUrl = '';
+        l2dState.lastError = 'Live2D 运行库未就绪';
+        return;
+      }
+      if (l2dState.loadingUrl !== url) return;
+      const app = ensureLive2DApp();
+      if (!app) {
+        l2dState.loadingUrl = '';
+        l2dState.lastError = 'Live2D 运行库未就绪';
+        return;
+      }
+      try {
+        const nextModel = await PIXI.live2d.Live2DModel.from(url, {
+          autoInteract: false,
+          autoUpdate: true,
+        });
+        if (l2dState.loadingUrl !== url) {
+          nextModel.destroy();
+          return;
+        }
+        if (l2dState.model) {
+          app.stage.removeChild(l2dState.model);
+          l2dState.model.destroy();
+          l2dState.model = null;
+        }
+        nextModel.anchor.set(0.5, 0.96);
+        let hadOpenMouth = false;
+        if (nextModel.internalModel && typeof nextModel.internalModel.on === 'function') {
+          nextModel.internalModel.on('beforeModelUpdate', () => {
+            const core = nextModel.internalModel?.coreModel;
+            if (!core) return;
+            if (joints.mouthOpen > 0.04) {
+              hadOpenMouth = true;
+              applyLive2DParam(core, 'ParamMouthOpenY', 'PARAM_MOUTH_OPEN_Y', Math.min(1, joints.mouthOpen * 1.15));
+            } else if (hadOpenMouth) {
+              hadOpenMouth = false;
+              applyLive2DParam(core, 'ParamMouthOpenY', 'PARAM_MOUTH_OPEN_Y', 0);
+            }
+          });
+        }
+        app.stage.addChild(nextModel);
+        l2dState.model = nextModel;
+        l2dState.loadedUrl = url;
+        l2dState.loadingUrl = '';
+        triggerLive2DMotion('tap');
+      } catch (err) {
+        console.error('Failed loading Live2D model:', url, err);
+        l2dState.lastError = err.message || String(err);
+        l2dState.loadingUrl = '';
+        showBubble(`Live2D 模型加载失败：${l2dState.lastError}`, 4500);
+      }
+    }
+
+    function ensureGemini39Renderer() {
+      if (l2dState.layered39) return l2dState.layered39;
+      if (typeof window.Gemini39Renderer !== 'function') return null;
+      const r = new window.Gemini39Renderer(gemini39Canvas);
+      r.resize(viewW, viewH, dpr);
+      l2dState.layered39 = r;
+      return r;
+    }
+
+    function syncLive2DRuntime() {
+      const info = resolveSelectedLive2DModelInfo();
+      if (info?.engine === 'layered39' || info?.id === 'builtin:ai-gemini') {
+        l2dState.mode = 'layered39';
+        live2dCanvas.style.display = 'none';
+        if (l2dState.app && l2dState.app.ticker.started) {
+          l2dState.app.ticker.stop();
+        }
+        gemini39Canvas.style.display = 'block';
+        const r = ensureGemini39Renderer();
+        if (r) {
+          r.resize(viewW, viewH, dpr);
+          r.load(info.url || '../assets/ai-gemini/rig.json', info.baseDir || '../assets/ai-gemini/');
+        }
+      } else {
+        l2dState.mode = 'cubism';
+        gemini39Canvas.style.display = 'none';
+        live2dCanvas.style.display = 'block';
+        const app = ensureLive2DApp();
+        if (app && !app.ticker.started) app.ticker.start();
+        if (info?.url) loadLive2DModelByUrl(info.url);
+      }
+    }
+
+    function updateLive2DFrame(drawFeetX, drawFeetY, now, dt) {
+      const quietGame = isGameMode() && !isHovered && !isTalking && !isAiBusy && !isDragging;
+
+      if (l2dState.mode === 'layered39') {
+        const r = l2dState.layered39;
+        if (!r || !r.ready) return false;
+        const targetH = pet.baseH * 1.12;
+        const isLivelyNow =
+          pet.state === 'music' ||
+          pet.state === 'celebrate' ||
+          pet.state === 'greet_wave' ||
+          pet.state === 'hungry' ||
+          pet.state === 'affection' ||
+          pet.state === 'comfort_hug' ||
+          aiMoodOverride === 'happy';
+        return r.render(drawFeetX, drawFeetY, targetH, {
+          now,
+          dt,
+          petX: drawFeetX,
+          petY: drawFeetY,
+          mouseX: mouse.x,
+          mouseY: mouse.y,
+          cursorRecent: now - mouse.lastMoveTime < 4800,
+          quietGame,
+          isDragging,
+          isAirborne: false,
+          isWalking: false,
+          walkPhase: 0,
+          facing: 1,
+          petTilt: pet.tilt,
+          isSleepy: pet.state === 'sleepy' || pet.state === 'goodnight_nap',
+          isThinking:
+            pet.state === 'study' ||
+            pet.state === 'study_focus' ||
+            pet.state === 'peek' ||
+            aiMoodOverride === 'thinking' ||
+            aiMoodOverride === 'work' ||
+            (pet.state === 'idle' && appState?.config?.mode === 'efficiency' && !isGameMode()),
+          isHappy: isLivelyNow,
+          isPout: pet.state === 'pout',
+          isTalking,
+          isHovered,
+          blink: joints.blink,
+          mouthOpen: joints.mouthOpen,
+          earL: joints.earL,
+          earR: joints.earR,
+        });
+      }
+
+      if (!l2dState.model) return false;
+      const model = l2dState.model;
+      const origH = model.internalModel?.originalHeight || 1000;
+      const targetH = pet.baseH * 1.18;
+      const s = targetH / Math.max(1, origH);
+      model.scale.set(s, s);
+      model.position.set(drawFeetX, drawFeetY + 6);
+      model.rotation = isDragging ? pet.tilt * 0.55 : pet.tilt * 0.12;
+
+      if (!quietGame && !isDragging && now - mouse.lastMoveTime < 5000) {
+        model.focus(mouse.x, mouse.y);
+      } else {
+        const swayX = Math.sin(now * 0.0008) * 60;
+        model.focus(drawFeetX + swayX, drawFeetY - targetH * 0.65);
+      }
+      return true;
+    }
+
+    // ---------- Live Broadcast Bubble ----------
+    let broadcastPages = [];
+    let broadcastPageIdx = 0;
+    let broadcastAutoTimer = null;
+    let isTalking = false;
+
+    function cleanForBroadcast(raw) {
+      return String(raw || '')
+        .replace(/```[\s\S]*?```/g, ' [代码片段] ')
+        .replace(/[#*_`>~]+/g, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    }
+
+    function splitIntoBroadcastPages(text, maxChars = 92) {
+      const cleaned = cleanForBroadcast(text);
+      if (!cleaned) return [];
+      if (cleaned.length <= maxChars) return [cleaned];
+
+      const sentences = cleaned.split(/(?<=[。！？!?.\n])/).map((s) => s.trim()).filter(Boolean);
+      const pages = [];
+      let cur = '';
+      for (const s of sentences) {
+        if ((cur + s).length <= maxChars) {
+          cur += s;
+        } else {
+          if (cur) pages.push(cur);
+          if (s.length > maxChars) {
+            for (let i = 0; i < s.length; i += maxChars) {
+              pages.push(s.slice(i, i + maxChars));
+            }
+            cur = '';
+          } else {
+            cur = s;
+          }
+        }
+      }
+      if (cur) pages.push(cur);
+      return pages;
+    }
+
+    function hideBubble() {
+      bubbleEl.classList.remove('show');
+      clearTimeout(bubbleTimer);
+      clearTimeout(broadcastAutoTimer);
+      broadcastPages = [];
+      isTalking = false;
+    }
+
+    function showBubble(text, ms = 3600) {
+      if (!text) return;
+      clearTimeout(broadcastAutoTimer);
+      broadcastPages = [];
+      isTalking = false;
+      bubbleTextEl.textContent = text;
+      bubbleFooterEl.classList.remove('visible');
+      bubbleEl.classList.add('show');
+      clearTimeout(bubbleTimer);
+      bubbleTimer = setTimeout(() => bubbleEl.classList.remove('show'), ms);
+    }
+
+    function showBroadcastPage(idx) {
+      if (!broadcastPages.length) return;
+      broadcastPageIdx = idx;
+      bubbleTextEl.textContent = broadcastPages[idx];
+      bubbleEl.classList.add('show');
+      clearTimeout(bubbleTimer);
+      clearTimeout(broadcastAutoTimer);
+
+      if (broadcastPages.length > 1) {
+        bubbleFooterEl.classList.add('visible');
+        const hasNext = idx < broadcastPages.length - 1;
+        bubblePagerEl.textContent = hasNext
+          ? `✦ 播报 ${idx + 1}/${broadcastPages.length} · 点气泡下页`
+          : `✦ 播报 ${idx + 1}/${broadcastPages.length} · 播报完毕`;
+        if (hasNext) {
+          broadcastAutoTimer = setTimeout(() => showBroadcastPage(idx + 1), 4800);
+        } else {
+          bubbleTimer = setTimeout(() => hideBubble(), 6500);
+        }
+      } else {
+        bubbleFooterEl.classList.remove('visible');
+        bubbleTimer = setTimeout(() => hideBubble(), 7500);
+      }
+    }
+
+    function handleBroadcastEvent(bc) {
+      if (!bc) return;
+      if (bc.phase === 'thinking') {
+        isTalking = false;
+        showBubble(bc.text || '正在思考中…', 15000);
+      } else if (bc.phase === 'streaming') {
+        isTalking = true;
+        const cleaned = cleanForBroadcast(bc.text);
+        if (!cleaned) return;
+        const tail = cleaned.length > 96 ? '…' + cleaned.slice(-94) : cleaned;
+        bubbleTextEl.textContent = tail;
+        bubbleFooterEl.classList.add('visible');
+        bubblePagerEl.textContent = '🎙️ 实时播报中…';
+        bubbleEl.classList.add('show');
+        clearTimeout(bubbleTimer);
+        clearTimeout(broadcastAutoTimer);
+      } else if (bc.phase === 'done') {
+        isTalking = false;
+        broadcastPages = splitIntoBroadcastPages(bc.text, 92);
+        if (broadcastPages.length > 0) {
+          showBroadcastPage(0);
+        }
+      }
+    }
+
+    bubbleCloseEl.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      hideBubble();
+    });
+
+    function getTimeGreeting() {
+      const h = new Date().getHours();
+      if (h < 6) return '夜深啦，怎么还没睡呀？我陪着你 ✦';
+      if (h < 11) return '早安呀～今天也一起元气满满出发吧 ✦';
+      if (h < 14) return '中午啦，记得好好吃饭休息一下哦～';
+      if (h < 18) return '下午好呀，累了可以找我摸鱼闲聊 ♪';
+      if (h < 22) return '晚上好！今天过得怎么样呀？';
+      return '夜猫子时间到～别熬太晚，随时叫我哦 ✦';
+    }
+
+    function getPetBounds() {
+      const w = pet.baseW;
+      const h = pet.baseH;
+      return {
+        x: pet.x - w * 0.44,
+        y: pet.y - h * 0.98,
+        width: w * 0.88,
+        height: h * 0.98,
+      };
+    }
+
+    let cachedBubbleRect = null;
+    function refreshBubbleRectCache() {
+      if (bubbleEl.classList.contains('show')) {
+        cachedBubbleRect = bubbleEl.getBoundingClientRect();
+      } else {
+        cachedBubbleRect = null;
+      }
+    }
+
+    function hitTest(clientX, clientY) {
+      const b = getPetBounds();
+      if (clientX >= b.x && clientX <= b.x + b.width && clientY >= b.y && clientY <= b.y + b.height) {
+        return true;
+      }
+      if (bubbleEl.classList.contains('show')) {
+        const br = cachedBubbleRect || bubbleEl.getBoundingClientRect();
+        if (clientX >= br.left && clientX <= br.right && clientY >= br.top && clientY <= br.bottom) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // ---------- Stationary Expressive Live2D Behavior Brain ----------
+    function chooseNextBehavior(forcePlayful = false) {
+      pet.stateElapsed = 0;
+      if (forcePlayful) {
+        const shows = ['music', 'study', 'celebrate', 'peek', 'sleepy'];
+        const pick = shows[Math.floor(Math.random() * shows.length)];
+        enterBehavior(pick, true);
+        triggerLive2DMotion('happy');
+        return;
+      }
+      if (isGameMode() || shouldPauseForChat() || isAiBusy) {
+        pet.state = 'idle';
+        pet.isCommanded = false;
+        pet.stateTimer = 7.5 + Math.random() * 5.0;
+        return;
+      }
+      const r = Math.random();
+      if (pet.boredom > 32 && r < 0.35) {
+        enterBehavior('sleepy');
+      } else if (r < 0.16) {
+        enterBehavior('music');
+      } else if (r < 0.30) {
+        enterBehavior('study');
+      } else if (r < 0.42) {
+        enterBehavior('peek');
+      } else {
+        pet.state = 'idle';
+        pet.isCommanded = false;
+        pet.stateTimer = 6.5 + Math.random() * 6.0;
+      }
+    }
+
+    function enterBehavior(name, commanded = false) {
+      pet.state = name;
+      pet.stateElapsed = 0;
+      pet.isCommanded = Boolean(commanded);
+
+      if (name === 'music') {
+        pet.stateTimer = 4.5 + Math.random() * 1.8;
+        if (!commanded && Math.random() < 0.65) showBubble('哼哼～晃呀晃 ♪', 2600);
+      } else if (name === 'study' || name === 'study_focus') {
+        pet.stateTimer = 4.5 + Math.random() * 1.8;
+        if (name === 'study_focus') emitParticles(pet.x, pet.y - pet.baseH * 0.82, 4, 'idea');
+      } else if (name === 'peek') {
+        pet.stateTimer = 3.4 + Math.random() * 1.5;
+        if (!commanded && Math.random() < 0.55) {
+          const lines = ['左看看，右看看…', '有什么好玩的事吗？', '随时可以找我聊天哦～'];
+          showBubble(lines[Math.floor(Math.random() * lines.length)], 2600);
+        }
+      } else if (name === 'sleepy' || name === 'goodnight_nap') {
+        pet.stateTimer = 6.5 + Math.random() * 3.0;
+        pet.boredom = 0;
+        if (name === 'goodnight_nap') emitParticles(pet.x + 16, pet.y - pet.baseH * 0.82, 2, 'sleep');
+      } else if (name === 'affection') {
+        pet.stateTimer = 3.0;
+        emitParticles(pet.x, pet.y - pet.baseH * 0.72, 9, 'heart');
+      } else if (name === 'greet_wave' || name === 'hungry') {
+        pet.stateTimer = 2.8;
+        emitParticles(pet.x, pet.y - pet.baseH * 0.72, 7, name === 'hungry' ? 'heart' : 'star');
+      } else if (name === 'pout') {
+        pet.stateTimer = 2.6;
+        pet.tiltV += 0.5;
+        emitParticles(pet.x, pet.y - pet.baseH * 0.84, 5, 'pout');
+      } else if (name === 'comfort_hug') {
+        pet.stateTimer = 4.0;
+        emitParticles(pet.x, pet.y - pet.baseH * 0.68, 6, 'heart');
+      } else if (name === 'celebrate') {
+        pet.stateTimer = 2.8;
+        emitParticles(pet.x, pet.y - pet.baseH * 0.70, 9, 'heart');
+        emitParticles(pet.x, pet.y - pet.baseH * 0.75, 6, 'star');
+      } else {
+        pet.state = 'idle';
+        pet.isCommanded = false;
+        pet.stateTimer = 6.0 + Math.random() * 4.5;
+      }
+    }
+
+    function updateExpressionKinematics(now, dt) {
+      const quietGame = isGameMode() && !isHovered && !isTalking && !isAiBusy && !isDragging;
+
+      // 1. Single-ear cat twitches
+      if (joints.earActive > 0) {
+        joints.earPhase += dt / 0.26;
+        if (joints.earPhase >= 1) {
+          joints.earActive = 0;
+          joints.earPhase = 0;
+          joints.earL = 0;
+          joints.earR = 0;
+          joints.earTimer = 3.2 + Math.random() * 4.4;
+        } else {
+          const flick = Math.sin(joints.earPhase * Math.PI) * Math.sin(joints.earPhase * Math.PI * 2.1);
+          joints.earL = joints.earActive === 1 ? flick : 0;
+          joints.earR = joints.earActive === 2 ? flick : 0;
+        }
+      } else {
+        joints.earTimer -= dt;
+        if (joints.earTimer <= 0 && !quietGame) {
+          joints.earActive = Math.random() < 0.5 ? 1 : 2;
+          joints.earPhase = 0.001;
+        }
+      }
+
+      // 2. Natural 60 FPS randomized blinking (with 22% organic double-blink)
+      if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') {
+        joints.blink = 0;
+        joints.blinkPhase = 0;
+      } else if (joints.blinkPhase > 0) {
+        joints.blinkPhase += dt / 0.16;
+        if (joints.blinkPhase >= 1) {
+          joints.blinkPhase = 0;
+          joints.blink = 0;
+          if (joints.doubleBlinkQueued) {
+            joints.doubleBlinkQueued = false;
+            joints.blinkTimer = 0.14;
+          } else {
+            joints.blinkTimer = 2.3 + Math.random() * 3.3;
+            joints.doubleBlinkQueued = Math.random() < 0.22;
+          }
+        } else if (joints.blinkPhase < 0.36) {
+          joints.blink = joints.blinkPhase / 0.36;
+        } else if (joints.blinkPhase < 0.52) {
+          joints.blink = 1;
+        } else {
+          const t = (joints.blinkPhase - 0.52) / 0.48;
+          joints.blink = Math.max(0, 1 - t * t);
+        }
+      } else {
+        joints.blinkTimer -= dt;
+        if (joints.blinkTimer <= 0) {
+          joints.blinkPhase = 0.001;
+        }
+      }
+
+      // 3. Talking lip-sync envelope
+      const shouldSpeak = isTalking && pet.state !== 'sleepy' && pet.state !== 'goodnight_nap';
+      const targetMouth = shouldSpeak
+        ? Math.max(0, 0.30 + 0.70 * Math.abs(Math.sin(now * 0.019) * Math.cos(now * 0.008 + 0.7)))
+        : 0;
+      joints.mouthOpen += (targetMouth - joints.mouthOpen) * Math.min(1, dt * 22);
+    }
+
+    const overlayCache = { bx: null, by: null, px: null, py: null, pShow: null, bShow: null, rectKey: '' };
+
+    function clampPetIntoViewport() {
+      const margin = Math.max(76, pet.baseW * 0.46);
+      const minX = Math.min(margin, Math.max(40, viewW * 0.5));
+      const maxX = Math.max(minX, viewW - margin);
+      pet.x = Math.max(minX, Math.min(maxX, pet.x));
+
+      const groundY = viewH - 6;
+      const minY = Math.min(groundY, pet.baseH + SAFE_TOP_Y);
+      if (!pet.isFloating && !isDragging) {
+        pet.y = groundY;
+      } else {
+        pet.y = Math.max(minY, Math.min(groundY, pet.y));
+        pet.floatAnchorY = Math.max(minY, Math.min(groundY, pet.floatAnchorY));
+      }
+      overlayCache.rectKey = '';
+      window.petAPI.reportPetRect(getPetBounds());
+    }
+
+    function syncOverlayUI(now) {
+      const b = getPetBounds();
+      const bubbleX = Math.round(Math.max(148, Math.min(viewW - 148, pet.x)));
+      const bubbleY = Math.round(Math.max(SAFE_TOP_Y + 96, pet.y - b.height - 10));
+      const bubbleShowing = bubbleEl.classList.contains('show');
+
+      if (bubbleX !== overlayCache.bx || bubbleY !== overlayCache.by) {
+        overlayCache.bx = bubbleX;
+        overlayCache.by = bubbleY;
+        bubbleEl.style.left = `${bubbleX}px`;
+        bubbleEl.style.top = `${bubbleY}px`;
+        if (bubbleShowing) refreshBubbleRectCache();
+      } else if (bubbleShowing !== overlayCache.bShow) {
+        refreshBubbleRectCache();
+      }
+      overlayCache.bShow = bubbleShowing;
+
+      const pillX = Math.round(Math.max(64, Math.min(viewW - 64, pet.x)));
+      const pillY = Math.round(Math.max(SAFE_TOP_Y + 32, pet.y - b.height - 8));
+      const pillShow = isHovered && !isDragging && !bubbleShowing;
+      if (pillX !== overlayCache.px || pillY !== overlayCache.py) {
+        overlayCache.px = pillX;
+        overlayCache.py = pillY;
+        modePillEl.style.left = `${pillX}px`;
+        modePillEl.style.top = `${pillY}px`;
+      }
+      if (pillShow !== overlayCache.pShow) {
+        overlayCache.pShow = pillShow;
+        modePillEl.classList.toggle('show', pillShow);
+      }
+
+      const reportInterval = chatOpen && isDragging ? 18 : 140;
+      if (now - lastReportTime >= reportInterval) {
+        const rectKey = `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.width)},${Math.round(b.height)}`;
+        if (rectKey !== overlayCache.rectKey) {
+          overlayCache.rectKey = rectKey;
+          lastReportTime = now;
+          window.petAPI.reportPetRect(b);
+        }
+      }
+    }
+
+    // ---------- Main 60fps Render Loop (True 0% CPU & 0 timer wakeups when screen locked!) ----------
+    let lastTime = performance.now();
+    let lastRenderTime = 0;
+    let fxCooldown = 0;
+    let powerPaused = false;
+    let tickScheduled = false;
+
+    function scheduleTick() {
+      if (tickScheduled || powerPaused || document.hidden) return;
+      tickScheduled = true;
+      lastTime = performance.now();
+      requestAnimationFrame(tick);
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && !powerPaused) scheduleTick();
+    });
+
+    function tick(now) {
+      tickScheduled = false;
+      if (powerPaused || document.hidden) {
+        return;
+      }
+
+      const quietGameStandby =
+        isGameMode() &&
+        !isHovered &&
+        !isDragging &&
+        !chatOpen &&
+        !isAiBusy &&
+        !isTalking &&
+        !pet.isCommanded &&
+        pet.state === 'idle' &&
+        joints.blinkPhase === 0 &&
+        joints.earActive === 0 &&
+        particles.length === 0;
+
+      if (quietGameStandby && now - lastRenderTime < 42) {
+        scheduleTick();
+        return;
+      }
+      lastRenderTime = now;
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      const groundY = viewH - 6;
+
+      pet.stateElapsed += dt;
+      pet.boredom += dt;
+      fxCooldown -= dt;
+
+      if (!isDragging) {
+        if (!pet.isFloating) {
+          pet.y += (groundY - pet.y) * Math.min(1, dt * 12);
+        } else {
+          pet.y = pet.floatAnchorY;
+        }
+
+        if (pet.state === 'music' && fxCooldown <= 0) {
+          emitParticles(pet.x, pet.y - pet.baseH * 0.78, 1, 'music');
+          fxCooldown = 0.55;
+        } else if ((pet.state === 'sleepy' || pet.state === 'goodnight_nap') && fxCooldown <= 0) {
+          emitParticles(pet.x + 18, pet.y - pet.baseH * 0.80, 1, 'sleep');
+          fxCooldown = 1.05;
+        } else if ((pet.state === 'affection' || pet.state === 'comfort_hug') && fxCooldown <= 0) {
+          emitParticles(pet.x, pet.y - pet.baseH * 0.74, 1, 'heart');
+          fxCooldown = 0.45;
+        } else if (pet.state === 'pout' && fxCooldown <= 0) {
+          emitParticles(pet.x + (Math.random() - 0.5) * 20, pet.y - pet.baseH * 0.86, 1, 'pout');
+          fxCooldown = 0.55;
+        } else if (pet.state === 'study_focus' && fxCooldown <= 0) {
+          emitParticles(pet.x, pet.y - pet.baseH * 0.85, 1, 'idea');
+          fxCooldown = 1.1;
+        }
+
+        if (pet.stateElapsed >= pet.stateTimer) {
+          chooseNextBehavior(false);
+        }
+      }
+
+      let targetTilt = 0;
+      if (pet.state === 'music') targetTilt = Math.sin(now * 0.0038) * 0.05;
+      else if (pet.state === 'comfort_hug') targetTilt = Math.sin(now * 0.0024) * 0.04;
+      else if (pet.state === 'pout') targetTilt = Math.sin(now * 0.011) * 0.045;
+      else if (pet.state === 'peek') targetTilt = Math.sin(now * 0.0022) * 0.05;
+      else if (pet.state === 'sleepy' || pet.state === 'goodnight_nap') targetTilt = Math.max(0, Math.sin(now * 0.0016)) * 0.04 - 0.01;
+      else if (pet.state === 'celebrate' || pet.state === 'greet_wave' || pet.state === 'hungry') targetTilt = Math.sin(now * 0.0065) * 0.038;
+      else if (isTalking) targetTilt = Math.sin(now * 0.0042) * 0.026;
+      else if (pet.state === 'idle' && isHovered) {
+        const dxNorm = Math.max(-1, Math.min(1, (mouse.x - pet.x) / 180));
+        targetTilt = dxNorm * 0.038;
+      } else if (pet.state === 'idle' && !isGameMode()) {
+        targetTilt = Math.sin(now * 0.00115) * 0.020;
+      }
+
+      if (!isDragging) {
+        pet.tiltV += ((targetTilt - pet.tilt) * 85 - pet.tiltV * 20) * dt;
+        pet.tilt += pet.tiltV * dt;
+      }
+
+      updateExpressionKinematics(now, dt);
+
+      // Render grounded shadow, Live2D model & ambient particles
+      ctx.clearRect(0, 0, viewW, viewH);
+      const drawFeetX = Math.round(pet.x * dpr) / dpr;
+      const drawFeetY = Math.round(pet.y * dpr) / dpr;
+      const heightAboveGround = Math.max(0, groundY - drawFeetY);
+
+      const shadowScale = Math.max(0.28, 1 - heightAboveGround / 380);
+      const shadowAlpha = Math.max(0.06, 0.28 * shadowScale);
+      ctx.save();
+      ctx.fillStyle = `rgba(38, 22, 82, ${shadowAlpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(drawFeetX, groundY - 1, pet.baseW * 0.28 * shadowScale, 6.0 * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      updateLive2DFrame(drawFeetX, drawFeetY, now, dt);
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life += dt;
+        if (p.life >= p.maxLife) {
+          particles.splice(i, 1);
+          continue;
+        }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 28 * dt;
+        const progress = p.life / p.maxLife;
+        const alpha = progress < 0.2 ? progress / 0.2 : Math.max(0, 1 - (progress - 0.2) / 0.8);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = `700 ${Math.round(p.size)}px "Segoe UI", sans-serif`;
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.char, p.x, p.y);
+        ctx.restore();
+      }
+
+      syncOverlayUI(now);
+      scheduleTick();
+    }
+
+    // ---------- Pointer Interactions ----------
+    let lastMouseHitAt = 0;
+    window.addEventListener('mousemove', (e) => {
+      const tNow = performance.now();
+      mouse.x = e.clientX;
+      mouse.y = e.clientY;
+      mouse.lastMoveTime = tNow;
+
+      if (isDragging) {
+        const totalDist = Math.hypot(e.clientX - dragStartMouseX, e.clientY - dragStartMouseY);
+        if (!dragMoved && totalDist > 5) {
+          dragMoved = true;
+          document.body.style.cursor = 'grabbing';
+        }
+        if (dragMoved) {
+          const nextX = Math.max(40, Math.min(viewW - 40, e.clientX + dragOffsetX));
+          const nextY = Math.max(pet.baseH + SAFE_TOP_Y, Math.min(viewH - 4, e.clientY + dragOffsetY));
+          const stepDx = nextX - pet.x;
+          pet.x = nextX;
+          pet.y = nextY;
+
+          const targetDragTilt = Math.max(-0.42, Math.min(0.42, -stepDx * 0.025));
+          pet.tilt += (targetDragTilt - pet.tilt) * 0.35;
+
+          if (!dragChatterShown && totalDist > 55) {
+            dragChatterShown = true;
+            const lines = ['哇啊～被拎起来啦！', '要带我去桌面哪里待着呀？', '轻点轻点～尾巴在晃啦 ✦'];
+            showBubble(lines[Math.floor(Math.random() * lines.length)], 2200);
+          }
+        }
+        return;
+      }
+
+      if (tNow - lastMouseHitAt < 16) return;
+      lastMouseHitAt = tNow;
+
+      const hit = hitTest(e.clientX, e.clientY);
+      if (hit && !isHovered) {
+        isHovered = true;
+        pet.boredom = 0;
+        if (pet.state === 'sleepy') {
+          emitParticles(pet.x, pet.y - pet.baseH * 0.78, 5, 'idea');
+          showBubble('哇！我才没有偷懒打瞌睡呢！', 2600);
+          pet.state = 'idle';
+          pet.stateElapsed = 0;
+          pet.stateTimer = 3.5;
+        }
+      } else if (!hit && isHovered) {
+        isHovered = false;
+      }
+      setMouseIgnore(!hit);
+    });
+
+    window.addEventListener('mousedown', (e) => {
+      if (!hitTest(e.clientX, e.clientY)) return;
+
+      if (e.button === 2) {
+        window.petAPI.openPetMenu();
+        return;
+      }
+      if (e.button !== 0) return;
+
+      if (bubbleEl.contains(e.target)) {
+        if (e.target === bubbleCloseEl) {
+          hideBubble();
+          return;
+        }
+        if (broadcastPages.length > 1 && broadcastPageIdx < broadcastPages.length - 1) {
+          showBroadcastPage(broadcastPageIdx + 1);
+          return;
+        }
+        hideBubble();
+        window.petAPI.reportPetRect(getPetBounds());
+        window.petAPI.showChat();
+        return;
+      }
+
+      isDragging = true;
+      dragMoved = false;
+      dragChatterShown = false;
+      dragStartMouseX = e.clientX;
+      dragStartMouseY = e.clientY;
+      dragOffsetX = pet.x - e.clientX;
+      dragOffsetY = pet.y - e.clientY;
+      pet.boredom = 0;
+      setMouseIgnore(false);
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (!isDragging) return;
+      isDragging = false;
+
+      if (dragMoved) {
+        const groundY = viewH - 6;
+        if (groundY - pet.y > 40) {
+          pet.isFloating = true;
+          pet.floatAnchorY = pet.y;
+        } else {
+          pet.isFloating = false;
+          pet.y = groundY;
+        }
+        pet.state = 'idle';
+        pet.stateElapsed = 0;
+        pet.stateTimer = 8.0 + Math.random() * 5.0;
+        window.petAPI.savePetPos(pet.x, pet.y);
+      } else {
+        triggerLive2DMotion('tap');
+        emitParticles(pet.x, pet.y - pet.baseH * 0.68, 6, 'star');
+        clearTimeout(singleClickTimer);
+        singleClickTimer = setTimeout(() => {
+          window.petAPI.reportPetRect(getPetBounds());
+          window.petAPI.toggleChat();
+        }, 210);
+      }
+
+      const stillHit = hitTest(e.clientX, e.clientY);
+      isHovered = stillHit;
+      setMouseIgnore(!stillHit);
+    });
+
+    window.addEventListener('dblclick', (e) => {
+      if (!hitTest(e.clientX, e.clientY)) return;
+      clearTimeout(singleClickTimer);
+      pet.affection++;
+      pet.boredom = 0;
+      enterBehavior('celebrate');
+      triggerLive2DMotion('pat');
+      const sweetLines = [
+        '诶嘿～摸摸头能量 +1',
+        '呼噜呼噜…最喜欢被你摸头啦 ♡',
+        '再摸下去尾巴要开心到翘起来啦～',
+        '随时陪你聊天哦～',
+      ];
+      showBubble(sweetLines[pet.affection % sweetLines.length], 3000);
+    });
+
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+    document.addEventListener('mouseleave', () => {
+      if (!isDragging) {
+        isHovered = false;
+        setMouseIgnore(true);
+      }
+    });
+    window.addEventListener('blur', () => {
+      if (!isDragging) {
+        isHovered = false;
+        setMouseIgnore(true);
+      }
+    });
+
+    // ---------- IPC Sync ----------
+    window.petAPI.onStateUpdated((state) => {
+      appState = state;
+      updateVisualDimensions();
+    });
+
+    window.petAPI.onPetStatus((status) => {
+      if (typeof status?.powerPaused === 'boolean') {
+        powerPaused = status.powerPaused;
+        if (!powerPaused) scheduleTick();
+      }
+      if (typeof status?.chatOpen === 'boolean') {
+        chatOpen = status.chatOpen;
+        if (!chatOpen) userTyping = false;
+        if (shouldPauseForChat() && !pet.isCommanded) {
+          pet.state = 'idle';
+          pet.stateTimer = 3;
+        }
+      }
+      if (typeof status?.userTyping === 'boolean') {
+        userTyping = status.userTyping;
+      }
+      if (status?.action === 'random-show') {
+        triggerLive2DMotion('tap');
+        chooseNextBehavior(true);
+        return;
+      }
+      if (status?.action === 'reset-pos') {
+        pet.isFloating = false;
+        pet.x = viewW - 140;
+        pet.y = viewH - 6;
+        pet.state = 'idle';
+        window.petAPI.savePetPos(pet.x, pet.y);
+        window.petAPI.reportPetRect(getPetBounds());
+        return;
+      }
+      if (status?.broadcast) {
+        handleBroadcastEvent(status.broadcast);
+      }
+      if (status?.semanticAction) {
+        enterBehavior(status.semanticAction, true);
+        triggerLive2DMotion(status.semanticAction === 'celebrate' || status.semanticAction === 'affection' ? 'happy' : 'tap');
+      }
+      if (status?.state) {
+        isAiBusy = status.state === 'thinking';
+        clearTimeout(aiMoodTimer);
+        if (status.state === 'idle') {
+          aiMoodOverride = null;
+          isTalking = false;
+        } else {
+          aiMoodOverride = status.state;
+          if (status.state === 'happy') {
+            emitParticles(pet.x, pet.y - pet.baseH * 0.72, 7, 'star');
+            aiMoodTimer = setTimeout(() => {
+              if (!isAiBusy) aiMoodOverride = null;
+            }, 4600);
+          } else if (status.state === 'work') {
+            aiMoodTimer = setTimeout(() => {
+              if (!isAiBusy) aiMoodOverride = null;
+            }, 4000);
+          }
+        }
+      }
+      if (status?.bubble) {
+        showBubble(status.bubble, 5600);
+      }
+    });
+
+    // Initialize
+    window.petAPI.getState().then(async (state) => {
+      appState = state;
+      updateVisualDimensions();
+      chatOpen = await window.petAPI.isChatOpen();
+
+      const savedX = state.config.pet?.x;
+      const savedY = state.config.pet?.y;
+      if (typeof savedX === 'number' && savedX > 50 && savedX < viewW - 50) {
+        pet.x = savedX;
+      } else {
+        pet.x = viewW - 140;
+      }
+      const groundY = viewH - 6;
+      if (typeof savedY === 'number' && savedY > pet.baseH && savedY < groundY - 40) {
+        pet.y = savedY;
+        pet.floatAnchorY = savedY;
+        pet.isFloating = true;
+      } else {
+        pet.y = groundY;
+      }
+      petInitialized = true;
+
+      window.petAPI.reportPetRect(getPetBounds());
+      if (!isGameMode()) {
+        setTimeout(() => showBubble(getTimeGreeting(), 4600), 700);
+      }
+      scheduleTick();
+    });
+  </script>
+</body>
+</html>

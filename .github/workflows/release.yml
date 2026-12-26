@@ -1,0 +1,58 @@
+name: Build and Release 桌宠.exe
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Windows portable executable
+        run: npm run build
+
+      - name: Prepare ASCII release asset copy
+        shell: pwsh
+        run: |
+          $pet = "$([char]0x684C)$([char]0x5BA0)"
+          Copy-Item "dist/$pet.exe" "dist/DesktopPet.exe" -Force
+
+      - name: Publish GitHub Release with Chinese Display Label
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $pet = "$([char]0x684C)$([char]0x5BA0)"
+          $label = "$pet.exe"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag "dist/DesktopPet.exe#$label" --title "$pet $tag" --generate-notes
+          } else {
+            gh release upload $tag "dist/DesktopPet.exe#$label" --clobber
+          }
+
+      - name: Upload artifact (manual workflow run)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DesktopPet-Windows-Portable
+          path: dist/DesktopPet.exe

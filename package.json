@@ -1,0 +1,52 @@
+{
+  "name": "starlight-pet",
+  "version": "1.0.0",
+  "author": "Starlight Pet",
+  "description": "桌宠 - 本地 DeepSeek 自由聊天与效率助手 Live2D 桌面伙伴",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable",
+    "build:dir": "electron-builder --win --dir"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.starlight.deepseek.pet",
+    "productName": "桌宠",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*",
+      "assets/**/*",
+      "!assets/cover.jpg",
+      "!assets/icon.png",
+      "!assets/icon_pet.ico",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "assets/winhelper.exe"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "桌宠.exe"
+    }
+  }
+}

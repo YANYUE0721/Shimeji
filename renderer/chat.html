@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none';" />
+  <title>桌宠</title>
+  <link rel="stylesheet" href="chat.css" />
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
+    <defs>
+      <linearGradient id="gmSparkleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#4285f4" />
+        <stop offset="55%" stop-color="#9b72cb" />
+        <stop offset="100%" stop-color="#d96570" />
+      </linearGradient>
+    </defs>
+  </svg>
+  <div class="app-shell">
+    <!-- Google Gemini Minimalist Top Bar -->
+    <header class="header">
+      <div class="header-left">
+        <img class="avatar" id="headerAvatar" src="../assets/ai-gemini/avatar.png" alt="桌宠" />
+        <div class="title-block">
+          <div class="title-name" id="headerName">Gamini</div>
+          <div class="title-sub" id="headerSub">持续记忆</div>
+        </div>
+      </div>
+
+      <div class="mode-switch" title="切换对话模式">
+        <button class="mode-btn" id="btnModeCasual">闲聊</button>
+        <button class="mode-btn" id="btnModeEfficiency">效率</button>
+      </div>
+
+      <div class="header-actions">
+        <button class="icon-btn" id="btnQuickTheme" title="切换纯白 / 深色主题" aria-label="切换主题">
+          <svg class="ico-sun" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+          <svg class="ico-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button class="icon-btn" id="btnMiniMode" title="切换迷你输入条" aria-label="迷你模式">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <button class="icon-btn" id="btnExpand" title="放大 / 还原窗口" aria-label="放大窗口">
+          <svg class="ico-expand" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+          <svg class="ico-collapse" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7"/></svg>
+        </button>
+        <button class="icon-btn" id="btnHide" title="收起回桌宠" aria-label="关闭">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Material 3 Underline Navigation -->
+    <nav class="nav-tabs">
+      <div class="tab-group">
+        <button class="tab-btn active" data-view="chat">对话</button>
+        <button class="tab-btn" data-view="memory">记忆</button>
+        <button class="tab-btn" data-view="cards">角色</button>
+        <button class="tab-btn" data-view="settings">设置</button>
+      </div>
+    </nav>
+
+    <!-- VIEW 1: Chat -->
+    <section class="view active" id="view-chat">
+      <div class="status-strip">
+        <div class="status-left">
+          <button class="mini-pill" id="btnQuickModel" title="点击切换 DeepSeek 模型">deepseek-chat</button>
+          <button class="mini-pill weather-pill" id="btnWeatherChip" title="点击刷新并播报实时天气" style="display:none"></button>
+          <span class="status-meta" id="statusMemoryHint">8 轮 · 0 条记忆</span>
+        </div>
+        <button class="compress-mini-btn" id="btnQuickCompress" title="浓缩早期对话进长期记忆，持续省 Token">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>
+          <span>整理记忆</span>
+        </button>
+      </div>
+
+      <div class="messages" id="messagesList"></div>
+
+      <div class="composer">
+        <div class="input-pill">
+          <button class="mini-expand-btn" id="btnMiniExpand" title="展开完整面板" aria-label="展开">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg>
+          </button>
+          <textarea class="chat-input" id="chatInput" rows="1" placeholder="问问 Gamini"></textarea>
+          <button class="send-btn" id="btnSend" title="发送 (Enter)" aria-label="发送">
+            <svg class="ico-send" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            <svg class="ico-stop" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+          </button>
+        </div>
+        <div class="token-bar">
+          <span id="tokenEstimateText">预估 <span class="token-highlight">~0</span> Tokens</span>
+          <span id="cacheTipText">缓存已开启</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: Three-layer Memory -->
+    <section class="view" id="view-memory">
+      <div class="scroll-pane">
+        <div class="panel-card">
+          <h4>
+            <span>三层省 Token 记忆</span>
+            <button class="btn primary" id="btnCompressNow">立即整理</button>
+          </h4>
+          <p class="hint" id="memoryStatsText">
+            每次发送仅携带固定记忆前缀与最近 N 轮原话，长期聊天也能保持极低 Token 消耗。
+          </p>
+          <div class="field">
+            <label>
+              <span>短期滑动窗口</span>
+              <strong id="lblWindowTurns">8 轮</strong>
+            </label>
+            <input type="range" id="rangeWindowTurns" min="2" max="20" step="1" value="8" />
+          </div>
+          <div class="switch-row">
+            <span>每满 10 轮自动后台整理记忆</span>
+            <input type="checkbox" id="chkAutoSummarize" />
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4><span>长期记忆库</span></h4>
+          <div class="inline-form">
+            <input class="text-input" id="inputNewFact" placeholder="添加长期事实或偏好，如：偏好简洁代码…" />
+            <button class="btn primary" id="btnAddFact">添加</button>
+          </div>
+          <div class="fact-list" id="factList"></div>
+        </div>
+
+        <div class="panel-card">
+          <h4>
+            <span>过往对话摘要</span>
+            <button class="btn" id="btnSaveSummary">保存</button>
+          </h4>
+          <textarea class="textarea-input" id="txtSummary" rows="5" placeholder="整理记忆后会自动浓缩生成过往摘要，也可手动编辑…"></textarea>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: Character Cards -->
+    <section class="view" id="view-cards">
+      <div class="scroll-pane">
+        <div class="panel-card">
+          <h4><span>角色卡</span></h4>
+          <div class="btn-row">
+            <button class="btn primary" id="btnNewCard">新建角色</button>
+            <button class="btn" id="btnImportCard">导入 JSON</button>
+            <button class="btn" id="btnExportCard">导出当前</button>
+          </div>
+          <div class="card-grid" id="cardList"></div>
+        </div>
+
+        <div class="panel-card" id="cardEditorPanel">
+          <h4>
+            <span>编辑当前角色</span>
+            <button class="btn primary" id="btnSaveCard">保存</button>
+          </h4>
+          <div class="field">
+            <label>名称</label>
+            <input class="text-input" id="editCardName" />
+          </div>
+          <div class="field">
+            <label>简介</label>
+            <input class="text-input" id="editCardSub" />
+          </div>
+          <div class="field">
+            <label>人设指令（System Prompt）</label>
+            <textarea class="textarea-input" id="editCardPrompt" rows="4"></textarea>
+          </div>
+          <div class="field">
+            <label>启动问候语</label>
+            <input class="text-input" id="editCardGreeting" />
+          </div>
+          <div class="btn-row" id="cardDeleteRow">
+            <button class="btn danger" id="btnDeleteCard">删除此角色卡</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: Settings -->
+    <section class="view" id="view-settings">
+      <div class="scroll-pane">
+        <div class="panel-card">
+          <h4><span>DeepSeek API</span></h4>
+          <div class="field">
+            <label>API Key（仅保存在本地）</label>
+            <input class="text-input" type="password" id="cfgApiKey" placeholder="sk-xxxxxxxxxxxxxxxx" />
+          </div>
+          <div class="field">
+            <label>Base URL</label>
+            <input class="text-input" id="cfgBaseUrl" placeholder="https://api.deepseek.com" />
+          </div>
+          <div class="field">
+            <label>默认模型</label>
+            <select class="select-input" id="cfgModel">
+              <option value="deepseek-chat">deepseek-chat（V3 极速均衡）</option>
+              <option value="deepseek-reasoner">deepseek-reasoner（R1 深度思考）</option>
+            </select>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" id="btnSaveApi">保存 API 配置</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4><span>双模式参数</span></h4>
+          <div class="field">
+            <label><span>自由闲聊温度</span><strong id="lblCasualTemp">1.20</strong></label>
+            <input type="range" id="cfgCasualTemp" min="0" max="1.6" step="0.05" value="1.2" />
+          </div>
+          <div class="field">
+            <label><span>效率助手温度</span><strong id="lblEffTemp">0.35</strong></label>
+            <input type="range" id="cfgEffTemp" min="0" max="1.2" step="0.05" value="0.35" />
+          </div>
+          <div class="field">
+            <label>自由闲聊附加指令</label>
+            <textarea class="textarea-input" id="cfgCasualPrompt" rows="2"></textarea>
+          </div>
+          <div class="field">
+            <label>效率助手附加指令</label>
+            <textarea class="textarea-input" id="cfgEffPrompt" rows="2"></textarea>
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" id="btnSaveModes">保存模式参数</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4>
+            <span>天气与环境权限</span>
+            <button class="btn" id="btnRefreshWeather">立即刷新</button>
+          </h4>
+          <p class="hint" id="weatherStatusText">开启后 Gamini 可查看实时天气，并在天冷、天热、落雨或大温差时主动关心你。</p>
+          <div class="switch-row">
+            <span>允许查看实时天气（问答 + 状态）</span>
+            <input type="checkbox" id="cfgWeatherEnabled" />
+          </div>
+          <div class="switch-row">
+            <span>天冷 / 天热 / 落雨时主动提醒</span>
+            <input type="checkbox" id="cfgWeatherProactive" />
+          </div>
+          <div class="field">
+            <label>所在城市（留空自动定位）</label>
+            <div class="inline-form">
+              <input class="text-input" id="cfgWeatherCity" placeholder="如：北京、上海、重庆，留空自动定位" />
+              <button class="btn primary" id="btnSaveWeatherCity">保存</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4>
+            <span>Live2D 60帧流畅模型</span>
+          </h4>
+          <p class="hint" id="live2dStatusText">内置 39 层 Gemini 娘 Live2D 模型，并原生支持导入 Cubism 2 / 3 / 4 / 5 模型（.model3.json / .model.json）。</p>
+          <div class="field">
+            <label>当前 Live2D 模型</label>
+            <select class="select-input" id="cfgLive2DModel"></select>
+          </div>
+          <div class="field">
+            <label><span>Live2D 尺寸微调</span><strong id="lblLive2DScale">100%</strong></label>
+            <input type="range" id="cfgLive2DScale" min="0.6" max="1.6" step="0.05" value="1.0" />
+          </div>
+          <div class="btn-row">
+            <button class="btn primary" id="btnImportLive2D">导入 Live2D 模型</button>
+            <button class="btn" id="btnOpenLive2DDir">打开模型目录</button>
+            <button class="btn" id="btnRescanLive2D">重新扫描</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4><span>桌宠与外观</span></h4>
+          <div class="field">
+            <label><span>桌宠缩放比例</span><strong id="lblPetScale">100%</strong></label>
+            <input type="range" id="cfgPetScale" min="0.6" max="1.5" step="0.05" value="1.0" />
+          </div>
+          <div class="switch-row">
+            <span>外观主题</span>
+            <div class="segmented-theme">
+              <button class="btn" id="btnThemeLight">纯白</button>
+              <button class="btn" id="btnThemeDark">深黑</button>
+            </div>
+          </div>
+          <div class="switch-row">
+            <span>自动检测游戏（开游戏自动安静）</span>
+            <input type="checkbox" id="cfgAutoGameDetect" />
+          </div>
+          <div class="switch-row">
+            <span>手动游戏模式（强制勿扰）</span>
+            <input type="checkbox" id="cfgGameMode" />
+          </div>
+          <div class="switch-row">
+            <span>立绘头顶实时播报回复</span>
+            <input type="checkbox" id="cfgBroadcastOnPet" />
+          </div>
+          <div class="switch-row">
+            <span>迷你输入条模式</span>
+            <input type="checkbox" id="cfgMiniChatMode" />
+          </div>
+          <div class="switch-row">
+            <span>智能场景感知（反作弊安全）</span>
+            <input type="checkbox" id="cfgActivitySense" />
+          </div>
+          <div class="switch-row">
+            <span>始终置顶显示</span>
+            <input type="checkbox" id="cfgAlwaysOnTop" />
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h4><span>本地数据与备份</span></h4>
+          <p class="hint" id="dataDirText">数据目录：读取中…</p>
+          <div class="btn-row">
+            <button class="btn" id="btnOpenDataDir">打开目录</button>
+            <button class="btn" id="btnExportBackup">导出备份</button>
+            <button class="btn" id="btnImportBackup">导入备份</button>
+            <button class="btn danger" id="btnClearHistory">清空对话</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <script src="chat.js"></script>
+</body>
+</html>

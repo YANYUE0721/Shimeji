@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Build outputs (published via GitHub Releases)
+dist/
+
+# User local private data (API keys, chat history, memory, custom cards)
+StarlightPet_Data/
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
